@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { callGemini, extractJson } from './_lib/gemini';
+import { callGemini, extractJson } from './_lib/gemini.js';
 
 // 다이빙 시뮬레이터용: 자연어 다이브 계획 → 파라미터 + 수심 알림
 interface SimPlanAlarm {
