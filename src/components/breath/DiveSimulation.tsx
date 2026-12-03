@@ -1,6 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { DiveSimMilestone, DiveContraction } from '../../lib/types';
 import ContractionButton from './ContractionButton';
+import PrepSettings from './PrepSettings';
+import {
+  type AidaCall,
+  DEFAULT_COUNT_START_SEC,
+  DEFAULT_PREP_SEC,
+  OFFICIAL_TOP_CALL,
+  getAidaCalls,
+  primeSpeech,
+  speak,
+} from '../../lib/aidaCount';
 import {
   playPhaseBeep,
   playCountdownBeep,
@@ -34,11 +44,11 @@ interface SimMilestone extends DiveSimMilestone {
 }
 
 const ALARM_STORAGE_KEY = 'descent-depth-alarms';
-const COUNTDOWN_STORAGE_KEY = 'descent-countdown-sec';
+const PREP_STORAGE_KEY = 'descent-prep-sec';
+const COUNT_START_STORAGE_KEY = 'descent-aida-count-start-sec';
+const VOICE_STORAGE_KEY = 'descent-aida-voice-enabled';
 const DEFAULT_ALARM_STORAGE_KEY = 'descent-default-alarm-enabled';
 const DEFAULT_SOUNDS_STORAGE_KEY = 'descent-default-alarm-sounds';
-
-const COUNTDOWN_OPTIONS = [0, 3, 5, 10];
 
 // 기본 알림별 소리 설정
 type DefaultAlarmEvent = 'mouthfill' | 'freefall' | 'turn' | 'ascent' | 'complete';
@@ -98,17 +108,20 @@ function saveAlarms(alarms: DepthAlarm[]): void {
   } catch { /* ignore */ }
 }
 
-function loadCountdown(): number {
+function loadSetting<T extends number | boolean>(key: string, fallback: T): T {
   try {
-    const stored = localStorage.getItem(COUNTDOWN_STORAGE_KEY);
-    if (stored) return Number(stored);
+    const stored = localStorage.getItem(key);
+    if (stored !== null) {
+      const parsed: unknown = JSON.parse(stored);
+      if (typeof parsed === typeof fallback) return parsed as T;
+    }
   } catch { /* ignore */ }
-  return 3; // 기본값 3초
+  return fallback;
 }
 
-function saveCountdown(sec: number): void {
+function saveSetting(key: string, value: number | boolean): void {
   try {
-    localStorage.setItem(COUNTDOWN_STORAGE_KEY, String(sec));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch { /* ignore */ }
 }
 
@@ -257,17 +270,22 @@ export default function DiveSimulation() {
   const [newAlarmPhase, setNewAlarmPhase] = useState<'descent' | 'ascent' | 'both'>('both');
   const [newAlarmSound, setNewAlarmSound] = useState<AlarmSoundType>('single');
 
-  // 카운트다운 관련 상태
-  const [countdownSec, setCountdownSec] = useState(loadCountdown);
-  const [isCountingDown, setIsCountingDown] = useState(false);
-  const [countdownRemaining, setCountdownRemaining] = useState(0);
+  // 준비호흡 + AIDA 카운트
+  const [prepSec, setPrepSec] = useState<number>(() => loadSetting(PREP_STORAGE_KEY, DEFAULT_PREP_SEC));
+  const [countStartSec, setCountStartSec] = useState<number>(() =>
+    loadSetting(COUNT_START_STORAGE_KEY, DEFAULT_COUNT_START_SEC)
+  );
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => loadSetting(VOICE_STORAGE_KEY, true));
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [prepRemaining, setPrepRemaining] = useState(0);
+  const [lastCall, setLastCall] = useState<string | null>(null);
 
   // 기본 알림 on/off
   const [defaultAlarmEnabled, setDefaultAlarmEnabled] = useState(loadDefaultAlarmEnabled);
   const [defaultSounds, setDefaultSounds] = useState<DefaultAlarmSounds>(loadDefaultSounds);
 
   const intervalRef = useRef<number | null>(null);
-  const countdownIntervalRef = useRef<number | null>(null);
+  const prepIntervalRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const elapsedAtSpeedChangeRef = useRef<number>(0);
 
@@ -290,10 +308,12 @@ export default function DiveSimulation() {
     saveDefaultSounds(defaultSounds);
   }, [defaultSounds]);
 
-  // 카운트다운 설정 저장
+  // 준비호흡/카운트 설정 저장
   useEffect(() => {
-    saveCountdown(countdownSec);
-  }, [countdownSec]);
+    saveSetting(PREP_STORAGE_KEY, prepSec);
+    saveSetting(COUNT_START_STORAGE_KEY, countStartSec);
+    saveSetting(VOICE_STORAGE_KEY, voiceEnabled);
+  }, [prepSec, countStartSec, voiceEnabled]);
 
   const updateParams = (key: keyof SimParams, value: number) => {
     const newParams = { ...params, [key]: value };
@@ -376,45 +396,68 @@ export default function DiveSimulation() {
     playPhaseBeep(); // 시작 신호
   }, []);
 
-  const start = () => {
-    if (countdownSec > 0) {
-      // 카운트다운 시작
-      setCountdownRemaining(countdownSec);
-      setIsCountingDown(true);
-      playCountdownBeep();
-
-      countdownIntervalRef.current = window.setInterval(() => {
-        setCountdownRemaining((prev) => {
-          const next = prev - 1;
-          if (next > 0) {
-            playCountdownBeep();
-            return next;
-          } else {
-            // 카운트다운 완료, 시뮬레이션 시작
-            if (countdownIntervalRef.current) {
-              clearInterval(countdownIntervalRef.current);
-              countdownIntervalRef.current = null;
-            }
-            setIsCountingDown(false);
-            startSimulation();
-            return 0;
-          }
-        });
-      }, 1000);
-    } else {
-      // 카운트다운 없이 바로 시작
-      startSimulation();
+  const stopPrep = () => {
+    if (prepIntervalRef.current) {
+      clearInterval(prepIntervalRef.current);
+      prepIntervalRef.current = null;
     }
+    setIsPreparing(false);
+    setPrepRemaining(0);
+  };
+
+  useEffect(() => () => {
+    if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
+  }, []);
+
+  const announce = (call: AidaCall) => {
+    setLastCall(call.label);
+    if (call.remainingSec <= 5) playCountdownBeep();
+    else playPhaseBeep();
+    if (voiceEnabled) speak(call.speech);
+  };
+
+  // OT: 다이브 시작
+  const officialTop = () => {
+    stopPrep();
+    setLastCall(null);
+    if (voiceEnabled) speak(OFFICIAL_TOP_CALL.speech);
+    startSimulation();
+  };
+
+  const start = () => {
+    if (voiceEnabled) primeSpeech();
+    if (prepSec <= 0) {
+      officialTop();
+      return;
+    }
+
+    // 실제 시계 기준으로 OT까지 남은 시간을 계산 (interval 지연 누적 방지)
+    const endAt = performance.now() + prepSec * 1000;
+    const pending = getAidaCalls(prepSec, countStartSec);
+    setPrepRemaining(prepSec);
+    setLastCall(null);
+    setIsPreparing(true);
+    playPhaseBeep();
+
+    prepIntervalRef.current = window.setInterval(() => {
+      const remaining = (endAt - performance.now()) / 1000;
+      if (remaining <= 0) {
+        officialTop();
+        return;
+      }
+      setPrepRemaining(Math.ceil(remaining));
+      // 지나간 콜 중 가장 최근 것만 알림 (탭이 백그라운드였던 경우 몰아서 울리지 않도록)
+      let due: AidaCall | undefined;
+      while (pending.length > 0 && remaining <= pending[0].remainingSec) {
+        due = pending.shift();
+      }
+      if (due) announce(due);
+    }, 100);
   };
 
   const reset = () => {
-    // 카운트다운 중지
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-    setIsCountingDown(false);
-    setCountdownRemaining(0);
+    stopPrep();
+    setLastCall(null);
 
     setIsRunning(false);
     setElapsedSec(0);
@@ -806,39 +849,36 @@ export default function DiveSimulation() {
           <ContractionButton count={contractions.length} onTap={recordContraction} />
         )}
 
-        {/* 카운트다운 설정 */}
-        {!isRunning && !isCountingDown && (
-          <div className="flex items-center gap-3">
-            <span className="text-[13px] text-muted">시작 카운트다운:</span>
-            <div className="flex gap-1">
-              {COUNTDOWN_OPTIONS.map((sec) => (
-                <button
-                  key={sec}
-                  onClick={() => setCountdownSec(sec)}
-                  className={`mono rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                    countdownSec === sec
-                      ? 'bg-aqua text-[#04222a]'
-                      : 'bg-deep text-muted hover:text-ink'
-                  }`}
-                >
-                  {sec === 0 ? '없음' : `${sec}초`}
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* 준비호흡 설정 */}
+        {!isRunning && !isPreparing && (
+          <PrepSettings
+            prepSec={prepSec}
+            countStartSec={countStartSec}
+            voiceEnabled={voiceEnabled}
+            onPrepChange={setPrepSec}
+            onCountStartChange={setCountStartSec}
+            onVoiceChange={setVoiceEnabled}
+          />
         )}
 
-        {/* 카운트다운 표시 */}
-        {isCountingDown && (
+        {/* 준비호흡 진행 */}
+        {isPreparing && (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-aqua/30 bg-aqua/5 py-8">
-            <span className="mono text-[64px] font-bold text-aqua">{countdownRemaining}</span>
-            <span className="text-[14px] text-muted">준비하세요...</span>
+            <span className="mb-1 text-[13px] font-semibold text-sky">준비호흡 · OT까지</span>
+            <span className="mono text-[64px] font-bold leading-none text-aqua">{formatTime(prepRemaining)}</span>
+            <span className="mt-3 h-6 text-[18px] font-bold text-coral">{lastCall ?? ''}</span>
+            <button
+              onClick={officialTop}
+              className="mt-3 rounded-lg bg-deep px-4 py-2 text-[12px] font-semibold text-muted hover:text-ink"
+            >
+              바로 시작
+            </button>
           </div>
         )}
 
         {/* 컨트롤 */}
         <div className="flex gap-3">
-          {isRunning || isCountingDown ? (
+          {isRunning || isPreparing ? (
             <button
               onClick={reset}
               className="flex-1 rounded-xl border border-coral bg-coral/10 py-3.5 text-[14px] font-bold text-coral transition-transform hover:-translate-y-px"
