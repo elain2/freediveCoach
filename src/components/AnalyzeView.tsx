@@ -9,6 +9,7 @@ import ResultCard from './ResultCard';
 import PaywallModal from './PaywallModal';
 import ConsentModal from './ConsentModal';
 import AdBanner from './AdBanner';
+import { KAKAOPAY_LINK } from '../lib/donation';
 
 // 분석 대기 화면 / 결과 카드 전용 광고 단위 (footer와 별도)
 const ADFIT_LOADING_UNIT_ID = 'DAN-12BjWqFfBg3JoWvh';
@@ -241,6 +242,18 @@ export default function AnalyzeView() {
       {result && (
         <>
           <ResultCard result={result} />
+          {/* 후원 안내 - 링크만 열고 사용량 제한은 건드리지 않음 */}
+          <div className="mt-6 flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-card/40 px-4 py-3">
+            <span className="text-[13px] text-muted">분석이 도움이 됐다면 커피 한 잔 후원해 주세요 ☕</span>
+            <a
+              href={KAKAOPAY_LINK}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-none rounded-lg bg-[#fee500] px-3 py-1.5 text-[12px] font-bold text-black transition-transform hover:-translate-y-px"
+            >
+              후원하기
+            </a>
+          </div>
           <div className="mt-6 h-[100px]">
             <AdBanner unitId={ADFIT_RESULT_UNIT_ID} width={320} height={100} />
           </div>

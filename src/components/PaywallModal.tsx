@@ -1,6 +1,5 @@
 import { getUsage, unlockToday } from '../lib/usageLimit';
-
-const KAKAOPAY_LINK = 'https://qr.kakaopay.com/FFIzFGTdD';
+import { KAKAOPAY_LINK } from '../lib/donation';
 
 interface Props {
   onClose: () => void;
