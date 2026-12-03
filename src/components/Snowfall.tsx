@@ -4,6 +4,9 @@ const COLUMN_WIDTH = 4;
 const MAX_PILE = 40;
 const BASE_PILE = 4;
 const MAX_FLAKES = 140;
+// 카드·입력창 같은 둥근 블록 안에는 눈을 그리지 않는다
+const BLOCK_SELECTOR = '.rounded-xl, .rounded-2xl';
+const BLOCK_REFRESH_FRAMES = 30;
 
 interface Flake {
   x: number;
@@ -112,10 +115,34 @@ export default function Snowfall() {
       ctx.shadowBlur = 0;
     };
 
+    let blocks: { el: Element; radius: number }[] = [];
+    const refreshBlocks = () => {
+      blocks = Array.from(document.querySelectorAll(BLOCK_SELECTOR), (el) => ({
+        el,
+        radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+      }));
+    };
+
+    const maskBlocks = () => {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = '#000';
+      for (const { el, radius } of blocks) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > height || r.width === 0) continue;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(r.left, r.top, r.width, r.height, radius);
+        else ctx.rect(r.left, r.top, r.width, r.height);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    };
+
     let t = 0;
+    let frame = 0;
     let raf = 0;
     const tick = () => {
       t += 0.01;
+      if (frame++ % BLOCK_REFRESH_FRAMES === 0) refreshBlocks();
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
 
@@ -143,6 +170,7 @@ export default function Snowfall() {
 
       settle();
       drawPile();
+      maskBlocks();
       raf = requestAnimationFrame(tick);
     };
 
