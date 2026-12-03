@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 
 const COLUMN_WIDTH = 4;
-const MAX_PILE = 34;
+const MAX_PILE = 40;
+const BASE_PILE = 4;
 const MAX_FLAKES = 140;
 
 interface Flake {
@@ -47,8 +48,10 @@ export default function Snowfall() {
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
-      width = window.innerWidth;
-      height = window.innerHeight;
+      // innerHeight는 모바일 툴바와 어긋날 수 있어 실제 캔버스 크기를 쓴다
+      const rect = canvas.getBoundingClientRect();
+      width = rect.width;
+      height = rect.height;
       canvas.width = width * dpr;
       canvas.height = height * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -56,8 +59,8 @@ export default function Snowfall() {
       // 쌓인 눈은 새 너비에 맞춰 늘리거나 줄인다
       const old = pile;
       pile = new Float32Array(Math.ceil(width / COLUMN_WIDTH) + 1);
-      for (let i = 0; i < pile.length && old.length > 0; i++) {
-        pile[i] = old[Math.floor((i / pile.length) * old.length)];
+      for (let i = 0; i < pile.length; i++) {
+        pile[i] = old.length > 0 ? old[Math.floor((i / pile.length) * old.length)] : BASE_PILE;
       }
 
       // 모바일 주소창 때문에 resize가 잦으니 기존 눈송이는 유지하고 개수만 맞춘다
@@ -68,20 +71,35 @@ export default function Snowfall() {
 
     const deposit = (x: number, amount: number) => {
       const center = Math.round(x / COLUMN_WIDTH);
-      for (let d = -4; d <= 4; d++) {
+      for (let d = -8; d <= 8; d++) {
         const i = center + d;
         if (i < 0 || i >= pile.length) continue;
-        const add = amount * Math.exp(-(d * d) / 6);
+        const add = amount * Math.exp(-(d * d) / 20);
         pile[i] = Math.min(MAX_PILE, pile[i] + add);
+      }
+    };
+
+    // 이웃 칸과 조금씩 섞어 눈더미 표면을 완만하게 만든다
+    const settle = () => {
+      let prev = pile[0];
+      for (let i = 1; i < pile.length - 1; i++) {
+        const cur = pile[i];
+        pile[i] = cur * 0.8 + (prev + pile[i + 1]) * 0.1;
+        prev = cur;
       }
     };
 
     const drawPile = () => {
       ctx.beginPath();
       ctx.moveTo(0, height);
-      for (let i = 0; i < pile.length; i++) {
-        ctx.lineTo(i * COLUMN_WIDTH, height - pile[i]);
+      ctx.lineTo(0, height - pile[0]);
+      for (let i = 1; i < pile.length; i++) {
+        const x0 = (i - 1) * COLUMN_WIDTH;
+        const y0 = height - pile[i - 1];
+        const y1 = height - pile[i];
+        ctx.quadraticCurveTo(x0, y0, x0 + COLUMN_WIDTH / 2, (y0 + y1) / 2);
       }
+      ctx.lineTo(width, height - pile[pile.length - 1]);
       ctx.lineTo(width, height);
       ctx.closePath();
       const grad = ctx.createLinearGradient(0, height - MAX_PILE, 0, height);
@@ -109,7 +127,7 @@ export default function Snowfall() {
         const col = Math.round(f.x / COLUMN_WIDTH);
         const ground = height - (pile[col] ?? 0);
         if (f.y + f.r >= ground) {
-          deposit(f.x, f.r * 0.5);
+          deposit(f.x, f.r * 1.4);
           flakes[i] = spawn(width, height, false);
           continue;
         }
@@ -123,6 +141,7 @@ export default function Snowfall() {
         ctx.fill();
       }
 
+      settle();
       drawPile();
       raf = requestAnimationFrame(tick);
     };
@@ -136,5 +155,5 @@ export default function Snowfall() {
     };
   }, []);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-20" />;
+  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 h-full w-full" />;
 }
