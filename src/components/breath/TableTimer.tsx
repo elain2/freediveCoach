@@ -1,5 +1,6 @@
 import type { TimerPhase } from '../../lib/types';
 import { formatTime } from '../../lib/breathTable';
+import ContractionButton from './ContractionButton';
 
 interface TableTimerProps {
   phase: TimerPhase;
@@ -8,6 +9,8 @@ interface TableTimerProps {
   remainingSec: number;
   progress: number;
   isRunning: boolean;
+  contractionCount: number;
+  onContraction: () => void;
   onStart: () => void;
   onPause: () => void;
   onReset: () => void;
@@ -20,6 +23,8 @@ export default function TableTimer({
   remainingSec,
   progress,
   isRunning,
+  contractionCount,
+  onContraction,
   onStart,
   onPause,
   onReset,
@@ -50,6 +55,13 @@ export default function TableTimer({
           style={{ width: `${progress * 100}%` }}
         />
       </div>
+
+      {/* 숨참기 중에만 컨트랙션 기록 */}
+      {phase === 'hold' && isRunning && (
+        <div className="mb-3">
+          <ContractionButton count={contractionCount} onTap={onContraction} />
+        </div>
+      )}
 
       {/* 컨트롤 */}
       <div className="flex gap-3">

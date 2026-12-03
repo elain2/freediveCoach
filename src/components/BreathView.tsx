@@ -10,13 +10,36 @@ export default function BreathView() {
   const [mode, setMode] = useState<TableMode>('co2');
   const [pbSec, setPbSec] = useState(180); // 3분 기본값
   const [table, setTable] = useState<BreathTable | null>(null);
+  const [contractions, setContractions] = useState<number[][]>([]);
 
   const timer = useTimer({
     rounds: table?.rounds ?? [],
   });
 
-  const handleGenerate = () => {
+  const resetTimer = () => {
     timer.reset();
+    setContractions([]);
+  };
+
+  const handleStart = () => {
+    // 새 세션 시작 시에만 기록 초기화 (일시정지 후 계속은 유지)
+    if (timer.phase === 'idle' || timer.phase === 'complete') setContractions([]);
+    timer.start();
+  };
+
+  const recordContraction = () => {
+    if (!table || timer.phase !== 'hold') return;
+    const round = timer.currentRound;
+    const holdElapsed = table.rounds[round].holdSec - timer.remainingSec;
+    setContractions((prev) => {
+      const next = [...prev];
+      next[round] = [...(prev[round] ?? []), holdElapsed];
+      return next;
+    });
+  };
+
+  const handleGenerate = () => {
+    resetTimer();
     setTable(generateTable(mode, pbSec));
   };
 
@@ -32,7 +55,7 @@ export default function BreathView() {
           onModeChange={(m) => {
             setMode(m);
             setTable(null);
-            timer.reset();
+            resetTimer();
           }}
           pbSec={pbSec}
           onPbChange={setPbSec}
@@ -41,7 +64,12 @@ export default function BreathView() {
 
         {table && (
           <>
-            <TableDisplay table={table} currentRound={timer.currentRound} phase={timer.phase} />
+            <TableDisplay
+              table={table}
+              currentRound={timer.currentRound}
+              phase={timer.phase}
+              contractions={contractions}
+            />
             <TableTimer
               phase={timer.phase}
               currentRound={timer.currentRound}
@@ -49,9 +77,11 @@ export default function BreathView() {
               remainingSec={timer.remainingSec}
               progress={timer.progress}
               isRunning={timer.isRunning}
-              onStart={timer.start}
+              contractionCount={contractions[timer.currentRound]?.length ?? 0}
+              onContraction={recordContraction}
+              onStart={handleStart}
               onPause={timer.pause}
-              onReset={timer.reset}
+              onReset={resetTimer}
             />
           </>
         )}

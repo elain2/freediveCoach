@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { DiveSimMilestone } from '../../lib/types';
+import type { DiveSimMilestone, DiveContraction } from '../../lib/types';
+import ContractionButton from './ContractionButton';
 import {
   playPhaseBeep,
   playCountdownBeep,
@@ -229,6 +230,18 @@ function getCurrentDepth(elapsedSec: number, params: SimParams): number {
   return targetDepth - ascentElapsed * ascentSpeed;
 }
 
+function getDivePhase(elapsedSec: number, params: SimParams): DiveContraction['phase'] {
+  if (elapsedSec <= params.descentTimeSec) return 'descent';
+  if (elapsedSec <= params.descentTimeSec + params.bottomHoldSec) return 'bottom';
+  return 'ascent';
+}
+
+const DIVE_PHASE_LABELS: Record<DiveContraction['phase'], string> = {
+  descent: '하강',
+  bottom: '바텀',
+  ascent: '상승',
+};
+
 export default function DiveSimulation() {
   const [params, setParams] = useState<SimParams>(DEFAULT_PARAMS);
   const [alarms, setAlarms] = useState<DepthAlarm[]>(loadAlarms);
@@ -237,6 +250,7 @@ export default function DiveSimulation() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [passedMilestones, setPassedMilestones] = useState<Set<number>>(new Set());
   const [speed, setSpeed] = useState(1);
+  const [contractions, setContractions] = useState<DiveContraction[]>([]);
   const [showAlarmForm, setShowAlarmForm] = useState(false);
   const [newAlarmDepth, setNewAlarmDepth] = useState('');
   const [newAlarmLabel, setNewAlarmLabel] = useState('');
@@ -355,6 +369,7 @@ export default function DiveSimulation() {
   const startSimulation = useCallback(() => {
     setElapsedSec(0);
     setPassedMilestones(new Set());
+    setContractions([]);
     elapsedAtSpeedChangeRef.current = 0;
     startTimeRef.current = performance.now();
     setIsRunning(true);
@@ -414,6 +429,15 @@ export default function DiveSimulation() {
     elapsedAtSpeedChangeRef.current = elapsedSec;
     startTimeRef.current = performance.now();
     setSpeed(speeds[nextIdx]);
+  };
+
+  // 중지 후에도 기록은 남겨두고, 다음 시작 때 초기화
+  const recordContraction = () => {
+    if (!isRunning) return;
+    setContractions((prev) => [
+      ...prev,
+      { timeSec: elapsedSec, depth: currentDepth, phase: getDivePhase(elapsedSec, params) },
+    ]);
   };
 
   // 탱크 비주얼의 다이버 위치 (0~100%)
@@ -685,6 +709,14 @@ export default function DiveSimulation() {
                 </span>
               </div>
             ))}
+            {/* 컨트랙션 지점 */}
+            {contractions.map((c, idx) => (
+              <div
+                key={idx}
+                className="absolute left-1 h-0.5 w-3 rounded-full bg-amber"
+                style={{ top: `${(c.depth / params.targetDepth) * 100}%` }}
+              />
+            ))}
             {/* 다이버 */}
             <div
               className="absolute left-1/2 h-4 w-4 -translate-x-1/2 rounded-full bg-coral shadow-lg shadow-coral/40 transition-all duration-100"
@@ -748,7 +780,31 @@ export default function DiveSimulation() {
             </div>
           </div>
         </div>
+
+        {/* 컨트랙션 기록 */}
+        {contractions.length > 0 && (
+          <div className="mt-4 border-t border-[var(--line)] pt-4">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h4 className="text-[13px] font-semibold">컨트랙션</h4>
+              <span className="mono text-[12px] text-muted">
+                첫 {formatTime(contractions[0].timeSec)} @ {contractions[0].depth.toFixed(1)}m · 총 {contractions.length}회
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {contractions.map((c, idx) => (
+                <span key={idx} className="mono rounded bg-amber/10 px-2 py-1 text-[11px] text-amber">
+                  {formatTime(c.timeSec)} · {c.depth.toFixed(1)}m · {DIVE_PHASE_LABELS[c.phase]}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
+
+        {/* 컨트랙션 탭 버튼 */}
+        {isRunning && (
+          <ContractionButton count={contractions.length} onTap={recordContraction} />
+        )}
 
         {/* 카운트다운 설정 */}
         {!isRunning && !isCountingDown && (

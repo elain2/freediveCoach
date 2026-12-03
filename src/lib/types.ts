@@ -95,6 +95,12 @@ export interface DiveSimMilestone {
   event: 'surface' | 'mouthfill' | 'freefall' | 'turn' | 'ascent' | 'complete';
 }
 
+export interface DiveContraction {
+  timeSec: number;
+  depth: number;
+  phase: 'descent' | 'bottom' | 'ascent';
+}
+
 export const DISCIPLINES: { id: DisciplineId; label: string; ready: boolean }[] = [
   { id: 'CWT', label: '콘스턴트 웨이트 (CWT)', ready: true },
   { id: 'CNF', label: '콘스턴트 노핀 (CNF)', ready: true },

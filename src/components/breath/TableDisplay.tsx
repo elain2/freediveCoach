@@ -5,9 +5,10 @@ interface TableDisplayProps {
   table: BreathTable;
   currentRound: number;
   phase: 'idle' | 'breathe' | 'hold' | 'complete';
+  contractions: number[][]; // 라운드별 컨트랙션 시점 (숨참기 시작 후 경과 초)
 }
 
-export default function TableDisplay({ table, currentRound, phase }: TableDisplayProps) {
+export default function TableDisplay({ table, currentRound, phase, contractions }: TableDisplayProps) {
   return (
     <div className="rounded-2xl border border-[var(--line)] bg-card/40 p-5">
       <div className="mb-4 flex items-center justify-between">
@@ -25,7 +26,8 @@ export default function TableDisplay({ table, currentRound, phase }: TableDispla
             <tr className="border-b border-[var(--line)] bg-deep/50 text-muted">
               <th className="py-2.5 pl-4 text-left font-medium">라운드</th>
               <th className="py-2.5 text-center font-medium">호흡</th>
-              <th className="py-2.5 pr-4 text-center font-medium">숨참기</th>
+              <th className="py-2.5 text-center font-medium">숨참기</th>
+              <th className="py-2.5 pr-4 text-center font-medium">컨트랙션</th>
             </tr>
           </thead>
           <tbody>
@@ -34,6 +36,7 @@ export default function TableDisplay({ table, currentRound, phase }: TableDispla
               const isComplete = idx < currentRound || phase === 'complete';
               const isBreathe = isActive && phase === 'breathe';
               const isHold = isActive && phase === 'hold';
+              const roundContractions = contractions[idx] ?? [];
 
               return (
                 <tr
@@ -63,11 +66,20 @@ export default function TableDisplay({ table, currentRound, phase }: TableDispla
                     {formatTime(r.breatheSec)}
                   </td>
                   <td
-                    className={`mono py-3 pr-4 text-center ${
+                    className={`mono py-3 text-center ${
                       isHold ? 'text-coral font-bold' : isComplete ? 'line-through' : ''
                     }`}
                   >
                     {formatTime(r.holdSec)}
+                  </td>
+                  <td className="mono py-3 pr-4 text-center text-[12px]">
+                    {roundContractions.length > 0 ? (
+                      <span className="text-coral">
+                        {formatTime(roundContractions[0])} · {roundContractions.length}회
+                      </span>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
                   </td>
                 </tr>
               );
