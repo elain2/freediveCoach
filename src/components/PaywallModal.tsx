@@ -1,5 +1,5 @@
 import { getUsage, unlockToday } from '../lib/usageLimit';
-import { KAKAOPAY_LINK } from '../lib/donation';
+import DonateLink from './DonateLink';
 
 interface Props {
   onClose: () => void;
@@ -36,17 +36,12 @@ export default function PaywallModal({ onClose, onUnlock }: Props) {
           </p>
         </div>
 
-        <a
-          href={KAKAOPAY_LINK}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#fee500] py-3.5 text-[15px] font-bold text-black transition-transform hover:-translate-y-px"
-        >
+        <DonateLink className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#fee500] py-3.5 text-[15px] font-bold text-black transition-transform hover:-translate-y-px">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 3C6.477 3 2 6.463 2 10.714c0 2.683 1.782 5.04 4.469 6.396-.14.508-.503 1.83-.576 2.114-.091.35.128.345.27.251.11-.073 1.769-1.2 2.49-1.69.436.062.882.096 1.337.096 5.523 0 10-3.463 10-7.167C20 6.463 17.523 3 12 3z"/>
           </svg>
           카카오페이로 후원하기
-        </a>
+        </DonateLink>
 
         <button
           onClick={handleUnlock}

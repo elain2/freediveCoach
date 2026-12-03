@@ -9,25 +9,37 @@ interface AdBannerProps {
 declare global {
   interface Window {
     adfit?: {
-      display: (unitId: string) => void;
+      render: (element: HTMLElement) => void;
       destroy: (unitId: string) => void;
     };
   }
 }
 
+// ba.min.js는 async라 컴포넌트 마운트 시점에 아직 로드 전일 수 있음 → 잠시 재시도
+const RETRY_INTERVAL_MS = 200;
+const MAX_RETRIES = 25;
+
 export default function AdBanner({ unitId, width = 320, height = 100 }: AdBannerProps) {
   const insRef = useRef<HTMLModElement>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (window.adfit && insRef.current) {
-        window.adfit.display(unitId);
+    let retries = 0;
+    let timer: number | undefined;
+
+    const tryRender = () => {
+      const ins = insRef.current;
+      if (!ins) return;
+      if (typeof window.adfit?.render === 'function') {
+        window.adfit.render(ins);
+      } else if (retries++ < MAX_RETRIES) {
+        timer = window.setTimeout(tryRender, RETRY_INTERVAL_MS);
       }
-    }, 100);
+    };
+    tryRender();
 
     return () => {
-      clearTimeout(timer);
-      if (window.adfit) {
+      window.clearTimeout(timer);
+      if (typeof window.adfit?.destroy === 'function') {
         window.adfit.destroy(unitId);
       }
     };

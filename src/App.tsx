@@ -4,7 +4,7 @@ import DiveSimulation from './components/breath/DiveSimulation';
 import BreathView from './components/BreathView';
 import HistoryView from './components/HistoryView';
 import AdBanner from './components/AdBanner';
-import { KAKAOPAY_LINK } from './lib/donation';
+import DonateLink from './components/DonateLink';
 
 const ADFIT_UNIT_ID = 'DAN-qcH4DX2hbQaNFRGQ';
 
@@ -106,7 +106,7 @@ export default function App() {
         <footer className="mt-16 border-t border-[var(--line)] pt-6 text-center text-[13px] text-muted">
           문의는 인스타 <a href="https://instagram.com/free.young.510" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">@free.young.510</a>으로
           {' · '}
-          <a href={KAKAOPAY_LINK} target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">☕ 후원하기</a>
+          <DonateLink className="text-aqua hover:underline">☕ 후원하기</DonateLink>
           {ADFIT_UNIT_ID && (
             <div className="mt-4 h-[50px]">
               <AdBanner unitId={ADFIT_UNIT_ID} width={320} height={50} />
