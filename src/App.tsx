@@ -5,6 +5,7 @@ import BreathView from './components/BreathView';
 import HistoryView from './components/HistoryView';
 import AdBanner from './components/AdBanner';
 import DonateLink from './components/DonateLink';
+import Snowfall, { isSnowSeason } from './components/Snowfall';
 
 const ADFIT_UNIT_ID = 'DAN-qcH4DX2hbQaNFRGQ';
 
@@ -20,7 +21,7 @@ const TABS: { id: Tab; label: string }[] = [
 function DivingCatLogo() {
   return (
     <img
-      src="/diving-cat.png"
+      src={isSnowSeason() ? '/diving-cat-santa.png' : '/diving-cat.png'}
       alt="Diving Cat"
       width={72}
       height={72}
@@ -64,6 +65,7 @@ export default function App() {
   return (
     <>
       <Bubbles />
+      {isSnowSeason() && <Snowfall />}
       <div className="relative z-10 mx-auto flex min-h-screen max-w-[760px] flex-col px-5 pb-6">
         <header className="pt-10 pb-7">
           <div className="mb-4 flex items-end gap-4">
