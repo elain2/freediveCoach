@@ -63,7 +63,7 @@ export default function App() {
   return (
     <>
       <Bubbles />
-      <div className="relative z-10 mx-auto max-w-[760px] px-5 pb-20">
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[760px] flex-col px-5 pb-6">
         <header className="pt-10 pb-7">
           <div className="mb-4 flex items-end gap-4">
             <DivingCatLogo />
@@ -95,18 +95,20 @@ export default function App() {
           ))}
         </nav>
 
-        {tab === 'analyze' && <AnalyzeView />}
-        {tab === 'simulation' && <DiveSimulation />}
-        {tab === 'breath' && <BreathView />}
-        {tab === 'history' && <HistoryView />}
+        <main className="flex-1">
+          {tab === 'analyze' && <AnalyzeView />}
+          {tab === 'simulation' && <DiveSimulation />}
+          {tab === 'breath' && <BreathView />}
+          {tab === 'history' && <HistoryView />}
+        </main>
 
         <footer className="mt-16 border-t border-[var(--line)] pt-6 text-center text-[13px] text-muted">
+          문의는 인스타 <a href="https://instagram.com/free.young.510" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">@free.young.510</a>으로
           {ADFIT_UNIT_ID && (
-            <div className="mb-6">
+            <div className="mt-4">
               <AdBanner unitId={ADFIT_UNIT_ID} width={300} height={250} />
             </div>
           )}
-          문의는 인스타 <a href="https://instagram.com/free.young.510" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">@free.young.510</a>으로
         </footer>
       </div>
     </>
