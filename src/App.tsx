@@ -95,25 +95,17 @@ export default function App() {
           ))}
         </nav>
 
-        {/* 상단 광고 - 항상 보이는 위치 */}
-        {ADFIT_UNIT_ID && (
-          <div className="mb-8">
-            <AdBanner unitId={ADFIT_UNIT_ID} width={320} height={100} />
-          </div>
-        )}
-
         {tab === 'analyze' && <AnalyzeView />}
         {tab === 'simulation' && <DiveSimulation />}
         {tab === 'breath' && <BreathView />}
         {tab === 'history' && <HistoryView />}
 
-        {ADFIT_UNIT_ID && (
-          <div className="mt-12">
-            <AdBanner unitId={ADFIT_UNIT_ID} width={300} height={250} />
-          </div>
-        )}
-
         <footer className="mt-16 border-t border-[var(--line)] pt-6 text-center text-[13px] text-muted">
+          {ADFIT_UNIT_ID && (
+            <div className="mb-6">
+              <AdBanner unitId={ADFIT_UNIT_ID} width={300} height={250} />
+            </div>
+          )}
           문의는 인스타 <a href="https://instagram.com/free.young.510" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">@free.young.510</a>으로
         </footer>
       </div>
