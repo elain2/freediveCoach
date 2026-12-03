@@ -1,7 +1,24 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import type { DiveSimMilestone, DiveContraction } from '../../lib/types';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import type { DiveContraction } from '../../lib/types';
 import ContractionButton from './ContractionButton';
 import PrepSettings from './PrepSettings';
+import SimPlanInput from './SimPlanInput';
+import {
+  type SimParams,
+  type DepthAlarm,
+  type AlarmPhase,
+  type SimMilestone,
+  ALARM_PHASE_LABELS,
+  DEFAULT_PARAMS,
+  calculateMilestones,
+  formatTime,
+  getCurrentDepth,
+  getDivePhase,
+  hasFreefall,
+  mergeSimParams,
+  sanitizeAlarms,
+} from '../../lib/diveSim';
+import { loadJson, loadSetting, saveSetting } from '../../lib/settings';
 import {
   type AidaCall,
   DEFAULT_COUNT_START_SEC,
@@ -20,29 +37,7 @@ import {
   type AlarmSoundType,
 } from '../../lib/audio';
 
-interface SimParams {
-  targetDepth: number;
-  freefallDepth: number;
-  mouthfillDepth: number;
-  descentTimeSec: number;   // 수면 → 턴까지 전체 하강 시간
-  bottomHoldSec: number;    // 바텀 홀딩 시간
-  ascentTimeSec: number;    // 상승 시작 → 수면까지 시간
-}
-
-// 사용자 정의 수심 알림
-interface DepthAlarm {
-  id: string;
-  depth: number;
-  label: string;
-  phase: 'descent' | 'ascent' | 'both';
-  sound: AlarmSoundType;
-}
-
-// 마일스톤에 사운드 정보 추가
-interface SimMilestone extends DiveSimMilestone {
-  alarmSound?: AlarmSoundType;
-}
-
+const PARAMS_STORAGE_KEY = 'descent-sim-params';
 const ALARM_STORAGE_KEY = 'descent-depth-alarms';
 const PREP_STORAGE_KEY = 'descent-prep-sec';
 const COUNT_START_STORAGE_KEY = 'descent-aida-count-start-sec';
@@ -95,34 +90,11 @@ function saveDefaultSounds(sounds: DefaultAlarmSounds): void {
 }
 
 function loadAlarms(): DepthAlarm[] {
-  try {
-    const stored = localStorage.getItem(ALARM_STORAGE_KEY);
-    if (stored) return JSON.parse(stored);
-  } catch { /* ignore */ }
-  return [];
+  return sanitizeAlarms(loadJson(ALARM_STORAGE_KEY), Infinity);
 }
 
-function saveAlarms(alarms: DepthAlarm[]): void {
-  try {
-    localStorage.setItem(ALARM_STORAGE_KEY, JSON.stringify(alarms));
-  } catch { /* ignore */ }
-}
-
-function loadSetting<T extends number | boolean>(key: string, fallback: T): T {
-  try {
-    const stored = localStorage.getItem(key);
-    if (stored !== null) {
-      const parsed: unknown = JSON.parse(stored);
-      if (typeof parsed === typeof fallback) return parsed as T;
-    }
-  } catch { /* ignore */ }
-  return fallback;
-}
-
-function saveSetting(key: string, value: number | boolean): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch { /* ignore */ }
+function loadParams(): SimParams {
+  return mergeSimParams(DEFAULT_PARAMS, loadJson(PARAMS_STORAGE_KEY));
 }
 
 function loadDefaultAlarmEnabled(): boolean {
@@ -139,116 +111,6 @@ function saveDefaultAlarmEnabled(enabled: boolean): void {
   } catch { /* ignore */ }
 }
 
-const DEFAULT_PARAMS: SimParams = {
-  targetDepth: 40,
-  freefallDepth: 25,
-  mouthfillDepth: 30,
-  descentTimeSec: 37,
-  bottomHoldSec: 0,
-  ascentTimeSec: 40,
-};
-
-function calculateMilestones(params: SimParams, alarms: DepthAlarm[]): SimMilestone[] {
-  const { targetDepth, freefallDepth, mouthfillDepth, descentTimeSec, bottomHoldSec, ascentTimeSec } = params;
-
-  const milestones: SimMilestone[] = [];
-
-  // 수면 출발
-  milestones.push({ depth: 0, timeSec: 0, label: '수면 출발', event: 'surface' });
-
-  // 마우스필 (하강 중) - 비율로 시간 계산
-  const mouthfillTime = (mouthfillDepth / targetDepth) * descentTimeSec;
-  milestones.push({ depth: mouthfillDepth, timeSec: mouthfillTime, label: '마우스필', event: 'mouthfill' });
-
-  // 프리폴 시작 - 비율로 시간 계산
-  const freefallTime = (freefallDepth / targetDepth) * descentTimeSec;
-  milestones.push({ depth: freefallDepth, timeSec: freefallTime, label: '프리폴', event: 'freefall' });
-
-  // 턴 (바닥 도착)
-  milestones.push({ depth: targetDepth, timeSec: descentTimeSec, label: '턴', event: 'turn' });
-
-  // 상승 시작 (바텀 홀딩 후)
-  const ascentStartTime = descentTimeSec + bottomHoldSec;
-  if (bottomHoldSec > 0) {
-    milestones.push({ depth: targetDepth, timeSec: ascentStartTime, label: '상승 시작', event: 'ascent' });
-  }
-
-  // 완료 (수면 복귀)
-  const totalTime = ascentStartTime + ascentTimeSec;
-  milestones.push({ depth: 0, timeSec: totalTime, label: '수면 복귀', event: 'complete' });
-
-  // 사용자 정의 수심 알림 추가
-  alarms.forEach((alarm) => {
-    if (alarm.depth <= 0 || alarm.depth >= targetDepth) return;
-
-    // 하강 시 알림
-    if (alarm.phase === 'descent' || alarm.phase === 'both') {
-      const descentTime = (alarm.depth / targetDepth) * descentTimeSec;
-      milestones.push({
-        depth: alarm.depth,
-        timeSec: descentTime,
-        label: `${alarm.label} (하강)`,
-        event: 'freefall',
-        alarmSound: alarm.sound,
-      });
-    }
-
-    // 상승 시 알림
-    if (alarm.phase === 'ascent' || alarm.phase === 'both') {
-      const ascentTime = ascentStartTime + ((targetDepth - alarm.depth) / targetDepth) * ascentTimeSec;
-      milestones.push({
-        depth: alarm.depth,
-        timeSec: ascentTime,
-        label: `${alarm.label} (상승)`,
-        event: 'ascent',
-        alarmSound: alarm.sound,
-      });
-    }
-  });
-
-  return milestones.sort((a, b) => a.timeSec - b.timeSec);
-}
-
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.round(sec % 60);
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function getCurrentDepth(elapsedSec: number, params: SimParams): number {
-  const { targetDepth, descentTimeSec, bottomHoldSec, ascentTimeSec } = params;
-
-  const ascentStartTime = descentTimeSec + bottomHoldSec;
-  const totalTime = ascentStartTime + ascentTimeSec;
-
-  // 속도 계산 (내부 사용)
-  const descentSpeed = targetDepth / descentTimeSec;
-  const ascentSpeed = targetDepth / ascentTimeSec;
-
-  if (elapsedSec <= 0) return 0;
-  if (elapsedSec >= totalTime) return 0;
-
-  // 하강
-  if (elapsedSec <= descentTimeSec) {
-    return elapsedSec * descentSpeed;
-  }
-
-  // 바텀 홀딩
-  if (elapsedSec <= ascentStartTime) {
-    return targetDepth;
-  }
-
-  // 상승
-  const ascentElapsed = elapsedSec - ascentStartTime;
-  return targetDepth - ascentElapsed * ascentSpeed;
-}
-
-function getDivePhase(elapsedSec: number, params: SimParams): DiveContraction['phase'] {
-  if (elapsedSec <= params.descentTimeSec) return 'descent';
-  if (elapsedSec <= params.descentTimeSec + params.bottomHoldSec) return 'bottom';
-  return 'ascent';
-}
-
 const DIVE_PHASE_LABELS: Record<DiveContraction['phase'], string> = {
   descent: '하강',
   bottom: '바텀',
@@ -256,18 +118,19 @@ const DIVE_PHASE_LABELS: Record<DiveContraction['phase'], string> = {
 };
 
 export default function DiveSimulation() {
-  const [params, setParams] = useState<SimParams>(DEFAULT_PARAMS);
+  const [params, setParams] = useState<SimParams>(loadParams);
   const [alarms, setAlarms] = useState<DepthAlarm[]>(loadAlarms);
-  const [milestones, setMilestones] = useState<SimMilestone[]>(() => calculateMilestones(DEFAULT_PARAMS, loadAlarms()));
+  const milestones = useMemo<SimMilestone[]>(() => calculateMilestones(params, alarms), [params, alarms]);
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [passedMilestones, setPassedMilestones] = useState<Set<number>>(new Set());
   const [speed, setSpeed] = useState(1);
   const [contractions, setContractions] = useState<DiveContraction[]>([]);
   const [showAlarmForm, setShowAlarmForm] = useState(false);
+  const [editingAlarmId, setEditingAlarmId] = useState<string | null>(null); // null = 새 알림 추가
   const [newAlarmDepth, setNewAlarmDepth] = useState('');
   const [newAlarmLabel, setNewAlarmLabel] = useState('');
-  const [newAlarmPhase, setNewAlarmPhase] = useState<'descent' | 'ascent' | 'both'>('both');
+  const [newAlarmPhase, setNewAlarmPhase] = useState<AlarmPhase>('both');
   const [newAlarmSound, setNewAlarmSound] = useState<AlarmSoundType>('single');
 
   // 준비호흡 + AIDA 카운트
@@ -292,11 +155,13 @@ export default function DiveSimulation() {
   const totalTime = milestones[milestones.length - 1]?.timeSec ?? 0;
   const currentDepth = getCurrentDepth(elapsedSec, params);
 
-  // 알림 변경 시 저장 및 마일스톤 재계산
   useEffect(() => {
-    saveAlarms(alarms);
-    setMilestones(calculateMilestones(params, alarms));
-  }, [alarms, params]);
+    saveSetting(ALARM_STORAGE_KEY, alarms);
+  }, [alarms]);
+
+  useEffect(() => {
+    saveSetting(PARAMS_STORAGE_KEY, params);
+  }, [params]);
 
   // 기본 알림 설정 저장
   useEffect(() => {
@@ -315,28 +180,45 @@ export default function DiveSimulation() {
     saveSetting(VOICE_STORAGE_KEY, voiceEnabled);
   }, [prepSec, countStartSec, voiceEnabled]);
 
-  const updateParams = (key: keyof SimParams, value: number) => {
-    const newParams = { ...params, [key]: value };
-    setParams(newParams);
-    setMilestones(calculateMilestones(newParams, alarms));
+  // 프롬프트 모드: AI가 뽑은 파라미터와 수심 알림으로 교체
+  const applyParsedPlan = (nextParams: SimParams, nextAlarms: DepthAlarm[]) => {
+    setParams(nextParams);
+    setAlarms(nextAlarms);
+    closeAlarmForm();
   };
 
-  const addAlarm = () => {
+  const closeAlarmForm = () => {
+    setShowAlarmForm(false);
+    setEditingAlarmId(null);
+    setNewAlarmDepth('');
+    setNewAlarmLabel('');
+    setNewAlarmPhase('both');
+    setNewAlarmSound('single');
+  };
+
+  const openAlarmForm = (alarm?: DepthAlarm) => {
+    setEditingAlarmId(alarm?.id ?? null);
+    setNewAlarmDepth(alarm ? String(alarm.depth) : '');
+    setNewAlarmLabel(alarm?.label ?? '');
+    setNewAlarmPhase(alarm?.phase ?? 'both');
+    setNewAlarmSound(alarm?.sound ?? 'single');
+    setShowAlarmForm(true);
+  };
+
+  const saveAlarm = () => {
     const depth = Number(newAlarmDepth);
     if (!depth || depth <= 0 || depth >= params.targetDepth) return;
-    const label = newAlarmLabel.trim() || `${depth}m`;
-    const newAlarm: DepthAlarm = {
-      id: Date.now().toString(),
+    const alarm: DepthAlarm = {
+      id: editingAlarmId ?? Date.now().toString(),
       depth,
-      label,
+      label: newAlarmLabel.trim() || `${depth}m`,
       phase: newAlarmPhase,
       sound: newAlarmSound,
     };
-    setAlarms((prev) => [...prev, newAlarm].sort((a, b) => a.depth - b.depth));
-    setNewAlarmDepth('');
-    setNewAlarmLabel('');
-    setNewAlarmSound('single');
-    setShowAlarmForm(false);
+    setAlarms((prev) =>
+      [...prev.filter((a) => a.id !== alarm.id), alarm].sort((a, b) => a.depth - b.depth)
+    );
+    closeAlarmForm();
   };
 
   const removeAlarm = (id: string) => {
@@ -489,36 +371,17 @@ export default function DiveSimulation() {
   return (
     <div>
       <p className="mb-6 max-w-[48ch] text-[15px] text-muted">
-        목표 수심과 구간별 시간을 설정하고 다이브 타이밍을 시뮬레이션합니다. 마일스톤마다 사운드로 알려줍니다.
+        파라미터를 직접 넣거나 다이브 계획을 문장으로 적으면, 구간별 속도로 타이밍을 계산해 시뮬레이션합니다.
+        마일스톤마다 사운드로 알려줍니다.
       </p>
 
       <div className="space-y-4">
-        {/* 파라미터 입력 */}
-        <div className="rounded-2xl border border-[var(--line)] bg-card/40 p-5">
-          <h3 className="mb-4 text-[15px] font-semibold">다이브 파라미터</h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {[
-            { key: 'targetDepth', label: '목표 수심 (m)' },
-            { key: 'freefallDepth', label: '프리폴 시작 (m)' },
-            { key: 'mouthfillDepth', label: '마우스필 (m)' },
-            { key: 'descentTimeSec', label: '하강 시간 (초)' },
-            { key: 'bottomHoldSec', label: '바텀 홀딩 (초)' },
-            { key: 'ascentTimeSec', label: '상승 시간 (초)' },
-          ].map((f) => (
-            <label key={f.key} className="mono text-[11px] text-muted">
-              <span className="mb-1 block">{f.label}</span>
-              <input
-                type="number"
-                step={1}
-                value={params[f.key as keyof SimParams]}
-                onChange={(e) => updateParams(f.key as keyof SimParams, Number(e.target.value))}
-                disabled={isRunning}
-                className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
-              />
-            </label>
-          ))}
-        </div>
-      </div>
+        <SimPlanInput
+          params={params}
+          disabled={isRunning || isPreparing}
+          onParamsChange={setParams}
+          onPlanParsed={applyParsedPlan}
+        />
 
       {/* 수심 알림 설정 */}
       <div className="rounded-2xl border border-[var(--line)] bg-card/40 p-5">
@@ -526,7 +389,7 @@ export default function DiveSimulation() {
           <h3 className="text-[15px] font-semibold">수심 알림</h3>
           {!isRunning && (
             <button
-              onClick={() => setShowAlarmForm(!showAlarmForm)}
+              onClick={() => (showAlarmForm ? closeAlarmForm() : openAlarmForm())}
               className="flex h-7 items-center gap-1 rounded-lg bg-aqua/10 px-3 text-[12px] font-semibold text-aqua hover:bg-aqua/20"
             >
               <span className="text-[16px]">+</span> 추가
@@ -553,7 +416,12 @@ export default function DiveSimulation() {
 
         {/* 기본 알림 소리 선택 */}
         <div className="mb-4 space-y-2">
-          {DEFAULT_ALARM_EVENTS.filter(({ event }) => event !== 'ascent' || params.bottomHoldSec > 0).map(({ event, label }) => {
+          {DEFAULT_ALARM_EVENTS.filter(({ event }) => {
+            if (event === 'ascent') return params.bottomHoldSec > 0;
+            if (event === 'mouthfill') return params.mouthfillDepths.length > 0;
+            if (event === 'freefall') return hasFreefall(params);
+            return true;
+          }).map(({ event, label }) => {
             // 수면 복귀 알림은 토글과 무관하게 항상 울림
             const muted = !defaultAlarmEnabled && event !== 'complete';
             return (
@@ -604,9 +472,10 @@ export default function DiveSimulation() {
           })}
         </div>
 
-        {/* 알림 추가 폼 */}
+        {/* 알림 추가/수정 폼 */}
         {showAlarmForm && !isRunning && (
           <div className="mb-4 rounded-xl bg-deep p-4">
+            <h4 className="mb-3 text-[13px] font-semibold">{editingAlarmId ? '알림 수정' : '새 알림'}</h4>
             <div className="mb-3 grid grid-cols-2 gap-3">
               <label className="mono text-[11px] text-muted">
                 <span className="mb-1 block">수심 (m)</span>
@@ -635,21 +504,17 @@ export default function DiveSimulation() {
             <div className="mb-3">
               <span className="mono mb-2 block text-[11px] text-muted">알림 시점</span>
               <div className="flex gap-2">
-                {[
-                  { value: 'descent', label: '하강' },
-                  { value: 'ascent', label: '상승' },
-                  { value: 'both', label: '하강+상승' },
-                ].map((opt) => (
+                {(Object.keys(ALARM_PHASE_LABELS) as AlarmPhase[]).map((phase) => (
                   <button
-                    key={opt.value}
-                    onClick={() => setNewAlarmPhase(opt.value as typeof newAlarmPhase)}
+                    key={phase}
+                    onClick={() => setNewAlarmPhase(phase)}
                     className={`rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                      newAlarmPhase === opt.value
+                      newAlarmPhase === phase
                         ? 'bg-aqua text-[#04222a]'
                         : 'bg-card text-muted hover:text-ink'
                     }`}
                   >
-                    {opt.label}
+                    {ALARM_PHASE_LABELS[phase]}
                   </button>
                 ))}
               </div>
@@ -677,14 +542,14 @@ export default function DiveSimulation() {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={addAlarm}
-                disabled={!newAlarmDepth || Number(newAlarmDepth) <= 0}
+                onClick={saveAlarm}
+                disabled={!newAlarmDepth || Number(newAlarmDepth) <= 0 || Number(newAlarmDepth) >= params.targetDepth}
                 className="flex-1 rounded-lg bg-aqua py-2 text-[13px] font-bold text-[#04222a] disabled:opacity-50"
               >
-                추가
+                {editingAlarmId ? '저장' : '추가'}
               </button>
               <button
-                onClick={() => setShowAlarmForm(false)}
+                onClick={closeAlarmForm}
                 className="rounded-lg bg-card px-4 py-2 text-[13px] text-muted hover:text-ink"
               >
                 취소
@@ -698,25 +563,45 @@ export default function DiveSimulation() {
           <div className="space-y-2">
             {alarms.map((alarm) => {
               const soundLabel = ALARM_SOUNDS.find((s) => s.type === alarm.sound)?.label ?? '단일';
+              // 목표 수심 이상이면 시뮬레이션에서 무시됨
+              const outOfRange = alarm.depth >= params.targetDepth;
               return (
                 <div
                   key={alarm.id}
-                  className="flex items-center gap-3 rounded-lg bg-deep px-3 py-2 text-[13px]"
+                  className={`flex items-center gap-3 rounded-lg bg-deep px-3 py-2 text-[13px] ${
+                    outOfRange ? 'opacity-50' : ''
+                  } ${editingAlarmId === alarm.id ? 'ring-1 ring-aqua' : ''}`}
                 >
                   <span className="mono font-semibold text-aqua">{alarm.depth}m</span>
-                  <span className="flex-1 text-ink">{alarm.label}</span>
+                  <span className="flex-1 text-ink">
+                    {alarm.label}
+                    {outOfRange && <span className="ml-1.5 text-[11px] text-muted">(목표 수심 밖)</span>}
+                  </span>
                   <button
                     onClick={() => previewAlarmSound(alarm.sound)}
                     className="rounded bg-card px-2 py-0.5 text-[11px] text-coral hover:bg-coral/10"
                   >
                     {soundLabel}
                   </button>
-                  <span className="mono text-[11px] text-muted">
-                    {alarm.phase === 'descent' ? '하강' : alarm.phase === 'ascent' ? '상승' : '하강+상승'}
-                  </span>
+                  <span className="mono text-[11px] text-muted">{ALARM_PHASE_LABELS[alarm.phase]}</span>
                   {!isRunning && (
                     <button
-                      onClick={() => removeAlarm(alarm.id)}
+                      onClick={() => openAlarmForm(alarm)}
+                      aria-label={`${alarm.label} 알림 수정`}
+                      className="text-muted hover:text-aqua"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" />
+                      </svg>
+                    </button>
+                  )}
+                  {!isRunning && (
+                    <button
+                      onClick={() => {
+                        if (editingAlarmId === alarm.id) closeAlarmForm();
+                        removeAlarm(alarm.id);
+                      }}
+                      aria-label={`${alarm.label} 알림 삭제`}
                       className="text-muted hover:text-coral"
                     >
                       <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">

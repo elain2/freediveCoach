@@ -28,6 +28,16 @@ export async function analyzeFrames(params: {
   return parseJsonResponse<AnalysisResult>(res, '분석 요청에 실패했어요. 잠시 후 다시 시도해 주세요.');
 }
 
+// 응답은 신뢰하지 않고 호출 측(diveSim.mergeSimParams/sanitizeAlarms)에서 검증한다
+export async function parseDiveSimPlan(text: string): Promise<unknown> {
+  const res = await fetch('/api/parse-dive-sim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  return parseJsonResponse<unknown>(res, '다이브 계획을 이해하지 못했어요. 잠시 후 다시 시도해 주세요.');
+}
+
 export async function parsePlan(text: string): Promise<DivePlan> {
   const res = await fetch('/api/parse-plan', {
     method: 'POST',
