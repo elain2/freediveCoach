@@ -1,15 +1,30 @@
 import type { DiveSimMilestone, DiveContraction } from './types';
 import { ALARM_SOUNDS, type AlarmSoundType } from './audio';
 
-// 다이브 시뮬레이터 파라미터. 시간은 속도에서 계산한다.
+// 속도 구간: fromDepth부터 다음 구간 시작(또는 끝)까지 이 속도로 이동한다.
+// 하강 첫 구간은 수면(0), 상승 첫 구간은 목표 수심에서 시작하는 것으로 간주한다.
+export interface SpeedSegment {
+  fromDepth: number;
+  speed: number;     // m/s
+  label: string;     // 예: 피닝, 프리폴, 킥 전환
+  freefall?: boolean; // 하강 전용: 프리폴 구간 표시
+}
+
+// 다이브 시뮬레이터 파라미터. 시간은 구간 속도에서 계산한다.
 export interface SimParams {
   targetDepth: number;
-  descentSpeed: number;      // 프리폴 전 피닝 하강 (m/s)
-  freefallDepth: number;     // 프리폴 시작 수심 (0 = 프리폴 없음)
-  freefallSpeed: number;     // 프리폴 하강 (m/s)
+  descentSegments: SpeedSegment[];
   mouthfillDepths: number[]; // 마우스필 차징 수심 (여러 번 가능)
   bottomHoldSec: number;
-  ascentSpeed: number;       // m/s
+  ascentSegments: SpeedSegment[];
+}
+
+// 파라미터 모드의 고정 입력값 (피닝 → 프리폴 → 상승 한 가지 모양)
+export interface SimpleParams {
+  descentSpeed: number;
+  freefallDepth: number; // 0 = 프리폴 없음
+  freefallSpeed: number;
+  ascentSpeed: number;
 }
 
 export type AlarmPhase = 'descent' | 'ascent' | 'both';
@@ -27,82 +42,196 @@ export interface SimMilestone extends DiveSimMilestone {
   alarmSound?: AlarmSoundType;
 }
 
-export const DEFAULT_PARAMS: SimParams = {
-  targetDepth: 40,
-  descentSpeed: 1.0,
-  freefallDepth: 25,
-  freefallSpeed: 1.3,
-  mouthfillDepths: [30],
-  bottomHoldSec: 0,
-  ascentSpeed: 1.0,
-};
-
 export const ALARM_PHASE_LABELS: Record<AlarmPhase, string> = {
   descent: '하강',
   ascent: '상승',
   both: '하강+상승',
 };
 
+export const MAX_SEGMENTS = 12;
 const MIN_SPEED = 0.1;
+const DEFAULT_FREEFALL_SPEED = 1.3;
 
-export function hasFreefall(p: SimParams): boolean {
-  return p.freefallDepth > 0 && p.freefallDepth < p.targetDepth;
+export function fromSimple(base: Pick<SimParams, 'targetDepth' | 'mouthfillDepths' | 'bottomHoldSec'>, s: SimpleParams): SimParams {
+  const descentSegments: SpeedSegment[] = [{ fromDepth: 0, speed: s.descentSpeed, label: '피닝' }];
+  if (s.freefallDepth > 0 && s.freefallDepth < base.targetDepth) {
+    descentSegments.push({ fromDepth: s.freefallDepth, speed: s.freefallSpeed, label: '프리폴', freefall: true });
+  }
+  return {
+    targetDepth: base.targetDepth,
+    mouthfillDepths: base.mouthfillDepths,
+    bottomHoldSec: base.bottomHoldSec,
+    descentSegments,
+    ascentSegments: [{ fromDepth: base.targetDepth, speed: s.ascentSpeed, label: '상승' }],
+  };
 }
 
-// 하강 중 해당 수심에 도달하는 시각
-export function descentTimeAt(depth: number, p: SimParams): number {
-  const descentSpeed = Math.max(MIN_SPEED, p.descentSpeed);
-  if (!hasFreefall(p) || depth <= p.freefallDepth) return depth / descentSpeed;
-  return p.freefallDepth / descentSpeed + (depth - p.freefallDepth) / Math.max(MIN_SPEED, p.freefallSpeed);
+export const DEFAULT_PARAMS: SimParams = fromSimple(
+  { targetDepth: 40, mouthfillDepths: [30], bottomHoldSec: 0 },
+  { descentSpeed: 1.0, freefallDepth: 25, freefallSpeed: DEFAULT_FREEFALL_SPEED, ascentSpeed: 1.0 }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 구간 정규화 — 정렬, 범위 밖 구간 제거, 첫 구간 시작 수심 고정
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function getDescentSegments(p: SimParams): SpeedSegment[] {
+  const segs = p.descentSegments
+    .filter((s) => s.fromDepth < p.targetDepth)
+    .sort((a, b) => a.fromDepth - b.fromDepth)
+    .filter((s, i, arr) => i === 0 || s.fromDepth > arr[i - 1].fromDepth);
+  if (segs.length === 0) return [{ fromDepth: 0, speed: 1, label: '하강' }];
+  return [{ ...segs[0], fromDepth: 0 }, ...segs.slice(1)];
+}
+
+export function getAscentSegments(p: SimParams): SpeedSegment[] {
+  const segs = p.ascentSegments
+    .filter((s) => s.fromDepth > 0)
+    .sort((a, b) => b.fromDepth - a.fromDepth)
+    .filter((s, i, arr) => i === 0 || s.fromDepth < arr[i - 1].fromDepth);
+  // 목표 수심보다 깊은 구간은 첫 구간으로 합친다
+  const deeper = segs.filter((s) => s.fromDepth >= p.targetDepth);
+  const rest = segs.filter((s) => s.fromDepth < p.targetDepth);
+  const first = deeper[deeper.length - 1] ?? rest.shift() ?? { fromDepth: 0, speed: 1, label: '상승' };
+  return [{ ...first, fromDepth: p.targetDepth }, ...rest];
+}
+
+export function hasFreefall(p: SimParams): boolean {
+  return getDescentSegments(p).some((s, i) => i > 0 && s.freefall);
+}
+
+// 프리폴 외의 속도 전환이 있는지 (구간 전환 알림 표시용)
+export function hasSpeedChanges(p: SimParams): boolean {
+  return getDescentSegments(p).some((s, i) => i > 0 && !s.freefall) || getAscentSegments(p).length > 1;
+}
+
+// 파라미터 모드 폼으로 그대로 표현 가능한 모양인지
+export function isSimplePlan(p: SimParams): boolean {
+  const d = getDescentSegments(p);
+  const a = getAscentSegments(p);
+  return a.length === 1 && (d.length === 1 || (d.length === 2 && !!d[1].freefall));
+}
+
+export function toSimple(p: SimParams): SimpleParams {
+  const d = getDescentSegments(p);
+  const ff = d.find((s, i) => i > 0 && s.freefall);
+  return {
+    descentSpeed: d[0].speed,
+    freefallDepth: ff?.fromDepth ?? 0,
+    freefallSpeed: ff?.speed ?? DEFAULT_FREEFALL_SPEED,
+    ascentSpeed: getAscentSegments(p)[0].speed,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 타임라인 계산
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface Leg {
+  startSec: number;
+  fromDepth: number;
+  toDepth: number;
+  speed: number;
+}
+
+function buildLegs(p: SimParams) {
+  const descent: Leg[] = [];
+  const d = getDescentSegments(p);
+  let t = 0;
+  d.forEach((seg, i) => {
+    const toDepth = d[i + 1]?.fromDepth ?? p.targetDepth;
+    const speed = Math.max(MIN_SPEED, seg.speed);
+    descent.push({ startSec: t, fromDepth: seg.fromDepth, toDepth, speed });
+    t += (toDepth - seg.fromDepth) / speed;
+  });
+  const descentSec = t;
+  const ascentStartSec = descentSec + p.bottomHoldSec;
+
+  const ascent: Leg[] = [];
+  const a = getAscentSegments(p);
+  t = ascentStartSec;
+  a.forEach((seg, i) => {
+    const toDepth = a[i + 1]?.fromDepth ?? 0;
+    const speed = Math.max(MIN_SPEED, seg.speed);
+    ascent.push({ startSec: t, fromDepth: seg.fromDepth, toDepth, speed });
+    t += (seg.fromDepth - toDepth) / speed;
+  });
+
+  return { descent, ascent, descentSec, ascentStartSec, totalSec: t };
 }
 
 export function getTimeline(p: SimParams) {
-  const descentSec = descentTimeAt(p.targetDepth, p);
-  const ascentStartSec = descentSec + p.bottomHoldSec;
-  const ascentSec = p.targetDepth / Math.max(MIN_SPEED, p.ascentSpeed);
-  return { descentSec, ascentStartSec, ascentSec, totalSec: ascentStartSec + ascentSec };
+  const { descentSec, ascentStartSec, totalSec } = buildLegs(p);
+  return { descentSec, ascentStartSec, ascentSec: totalSec - ascentStartSec, totalSec };
+}
+
+// 하강 중 해당 수심에 도달하는 시각
+function descentTimeAt(depth: number, legs: Leg[]): number {
+  const leg = legs.find((l) => depth <= l.toDepth) ?? legs[legs.length - 1];
+  return leg.startSec + (depth - leg.fromDepth) / leg.speed;
 }
 
 // 상승 중 해당 수심에 도달하는 시각
-function ascentTimeAt(depth: number, p: SimParams): number {
-  return getTimeline(p).ascentStartSec + (p.targetDepth - depth) / Math.max(MIN_SPEED, p.ascentSpeed);
+function ascentTimeAt(depth: number, legs: Leg[]): number {
+  const leg = legs.find((l) => depth >= l.toDepth) ?? legs[legs.length - 1];
+  return leg.startSec + (leg.fromDepth - depth) / leg.speed;
 }
 
 export function mouthfillLabel(idx: number, count: number): string {
   return count > 1 ? `마우스필 ${idx + 1}차` : '마우스필';
 }
 
+function segmentLabel(seg: SpeedSegment): string {
+  return `${seg.label || '속도 변경'} · ${seg.speed}m/s`;
+}
+
 export function calculateMilestones(p: SimParams, alarms: DepthAlarm[]): SimMilestone[] {
   const { targetDepth, bottomHoldSec } = p;
-  const { descentSec, ascentStartSec, totalSec } = getTimeline(p);
+  const legs = buildLegs(p);
   const milestones: SimMilestone[] = [{ depth: 0, timeSec: 0, label: '수면 출발', event: 'surface' }];
 
   const mouthfills = p.mouthfillDepths.filter((d) => d > 0 && d < targetDepth);
   mouthfills.forEach((depth, idx) => {
     milestones.push({
       depth,
-      timeSec: descentTimeAt(depth, p),
+      timeSec: descentTimeAt(depth, legs.descent),
       label: mouthfillLabel(idx, mouthfills.length),
       event: 'mouthfill',
     });
   });
 
-  if (hasFreefall(p)) {
-    milestones.push({ depth: p.freefallDepth, timeSec: descentTimeAt(p.freefallDepth, p), label: '프리폴', event: 'freefall' });
-  }
+  // 속도 구간이 바뀌는 지점
+  getDescentSegments(p).forEach((seg, i) => {
+    if (i === 0) return;
+    milestones.push({
+      depth: seg.fromDepth,
+      timeSec: legs.descent[i].startSec,
+      label: seg.freefall ? `프리폴 · ${seg.speed}m/s` : segmentLabel(seg),
+      event: seg.freefall ? 'freefall' : 'segment',
+    });
+  });
+  getAscentSegments(p).forEach((seg, i) => {
+    if (i === 0) return;
+    milestones.push({
+      depth: seg.fromDepth,
+      timeSec: legs.ascent[i].startSec,
+      label: `${segmentLabel(seg)} (상승)`,
+      event: 'segment',
+    });
+  });
 
-  milestones.push({ depth: targetDepth, timeSec: descentSec, label: '턴', event: 'turn' });
+  milestones.push({ depth: targetDepth, timeSec: legs.descentSec, label: '턴', event: 'turn' });
   if (bottomHoldSec > 0) {
-    milestones.push({ depth: targetDepth, timeSec: ascentStartSec, label: '상승 시작', event: 'ascent' });
+    milestones.push({ depth: targetDepth, timeSec: legs.ascentStartSec, label: '상승 시작', event: 'ascent' });
   }
-  milestones.push({ depth: 0, timeSec: totalSec, label: '수면 복귀', event: 'complete' });
+  milestones.push({ depth: 0, timeSec: legs.totalSec, label: '수면 복귀', event: 'complete' });
 
   alarms.forEach((alarm) => {
     if (alarm.depth <= 0 || alarm.depth >= targetDepth) return;
     if (alarm.phase === 'descent' || alarm.phase === 'both') {
       milestones.push({
         depth: alarm.depth,
-        timeSec: descentTimeAt(alarm.depth, p),
+        timeSec: descentTimeAt(alarm.depth, legs.descent),
         label: `${alarm.label} (하강)`,
         event: 'freefall',
         alarmSound: alarm.sound,
@@ -111,7 +240,7 @@ export function calculateMilestones(p: SimParams, alarms: DepthAlarm[]): SimMile
     if (alarm.phase === 'ascent' || alarm.phase === 'both') {
       milestones.push({
         depth: alarm.depth,
-        timeSec: ascentTimeAt(alarm.depth, p),
+        timeSec: ascentTimeAt(alarm.depth, legs.ascent),
         label: `${alarm.label} (상승)`,
         event: 'ascent',
         alarmSound: alarm.sound,
@@ -123,19 +252,17 @@ export function calculateMilestones(p: SimParams, alarms: DepthAlarm[]): SimMile
 }
 
 export function getCurrentDepth(elapsedSec: number, p: SimParams): number {
-  const { descentSec, ascentStartSec, totalSec } = getTimeline(p);
-  if (elapsedSec <= 0 || elapsedSec >= totalSec) return 0;
+  const legs = buildLegs(p);
+  if (elapsedSec <= 0 || elapsedSec >= legs.totalSec) return 0;
 
-  if (elapsedSec <= descentSec) {
-    const descentSpeed = Math.max(MIN_SPEED, p.descentSpeed);
-    if (!hasFreefall(p)) return elapsedSec * descentSpeed;
-    const freefallStartSec = p.freefallDepth / descentSpeed;
-    if (elapsedSec <= freefallStartSec) return elapsedSec * descentSpeed;
-    return p.freefallDepth + (elapsedSec - freefallStartSec) * Math.max(MIN_SPEED, p.freefallSpeed);
+  if (elapsedSec <= legs.descentSec) {
+    const leg = [...legs.descent].reverse().find((l) => elapsedSec >= l.startSec) ?? legs.descent[0];
+    return Math.min(leg.toDepth, leg.fromDepth + (elapsedSec - leg.startSec) * leg.speed);
   }
+  if (elapsedSec <= legs.ascentStartSec) return p.targetDepth;
 
-  if (elapsedSec <= ascentStartSec) return p.targetDepth;
-  return p.targetDepth - (elapsedSec - ascentStartSec) * Math.max(MIN_SPEED, p.ascentSpeed);
+  const leg = [...legs.ascent].reverse().find((l) => elapsedSec >= l.startSec) ?? legs.ascent[0];
+  return Math.max(leg.toDepth, leg.fromDepth - (elapsedSec - leg.startSec) * leg.speed);
 }
 
 export function getDivePhase(elapsedSec: number, p: SimParams): DiveContraction['phase'] {
@@ -170,6 +297,28 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function sanitizeSegments(raw: unknown, allowFreefall: boolean): SpeedSegment[] | null {
+  if (!Array.isArray(raw)) return null;
+  const segs = raw
+    .filter(isRecord)
+    .map((s): SpeedSegment | null => {
+      const fromDepth = nonNegative(s.fromDepth);
+      const speed = positive(s.speed);
+      if (fromDepth === null || speed === null) return null;
+      const seg: SpeedSegment = {
+        fromDepth,
+        speed,
+        label: typeof s.label === 'string' ? s.label.trim().slice(0, 20) : '',
+      };
+      if (allowFreefall && s.freefall === true) seg.freefall = true;
+      return seg;
+    })
+    .filter((s): s is SpeedSegment => s !== null)
+    .sort((a, b) => (allowFreefall ? a.fromDepth - b.fromDepth : b.fromDepth - a.fromDepth))
+    .slice(0, MAX_SEGMENTS);
+  return segs.length > 0 ? segs : null;
+}
+
 export function mergeSimParams(base: SimParams, raw: unknown): SimParams {
   if (!isRecord(raw)) return base;
   const targetDepth = positive(raw.targetDepth) ?? base.targetDepth;
@@ -178,17 +327,30 @@ export function mergeSimParams(base: SimParams, raw: unknown): SimParams {
         .map(positive)
         .filter((d): d is number => d !== null && d < targetDepth)
         .sort((a, b) => a - b)
-        .slice(0, 4)
+        .slice(0, MAX_SEGMENTS)
     : base.mouthfillDepths;
-  return {
-    targetDepth,
-    descentSpeed: positive(raw.descentSpeed) ?? base.descentSpeed,
-    freefallDepth: nonNegative(raw.freefallDepth) ?? base.freefallDepth,
-    freefallSpeed: positive(raw.freefallSpeed) ?? base.freefallSpeed,
-    mouthfillDepths,
-    bottomHoldSec: nonNegative(raw.bottomHoldSec) ?? base.bottomHoldSec,
-    ascentSpeed: positive(raw.ascentSpeed) ?? base.ascentSpeed,
-  };
+  const bottomHoldSec = nonNegative(raw.bottomHoldSec) ?? base.bottomHoldSec;
+
+  let descentSegments = sanitizeSegments(raw.descentSegments, true) ?? base.descentSegments;
+  let ascentSegments = sanitizeSegments(raw.ascentSegments, false) ?? base.ascentSegments;
+
+  // 예전 저장 형식(고정 속도 필드) 호환
+  if (!Array.isArray(raw.descentSegments) && ['descentSpeed', 'freefallDepth', 'freefallSpeed', 'ascentSpeed'].some((k) => k in raw)) {
+    const simple = toSimple(base);
+    const migrated = fromSimple(
+      { targetDepth, mouthfillDepths, bottomHoldSec },
+      {
+        descentSpeed: positive(raw.descentSpeed) ?? simple.descentSpeed,
+        freefallDepth: nonNegative(raw.freefallDepth) ?? simple.freefallDepth,
+        freefallSpeed: positive(raw.freefallSpeed) ?? simple.freefallSpeed,
+        ascentSpeed: positive(raw.ascentSpeed) ?? simple.ascentSpeed,
+      }
+    );
+    descentSegments = migrated.descentSegments;
+    ascentSegments = migrated.ascentSegments;
+  }
+
+  return { targetDepth, descentSegments, mouthfillDepths, bottomHoldSec, ascentSegments };
 }
 
 const PHASES: AlarmPhase[] = ['descent', 'ascent', 'both'];
@@ -208,4 +370,9 @@ export function sanitizeAlarms(raw: unknown, targetDepth: number): DepthAlarm[] 
     })
     .filter((a): a is DepthAlarm => a !== null)
     .sort((a, b) => a.depth - b.depth);
+}
+
+export function sanitizeNotes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim().slice(0, 120)).slice(0, 5);
 }

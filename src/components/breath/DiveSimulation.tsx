@@ -15,6 +15,7 @@ import {
   getCurrentDepth,
   getDivePhase,
   hasFreefall,
+  hasSpeedChanges,
   mergeSimParams,
   sanitizeAlarms,
 } from '../../lib/diveSim';
@@ -46,12 +47,13 @@ const DEFAULT_ALARM_STORAGE_KEY = 'descent-default-alarm-enabled';
 const DEFAULT_SOUNDS_STORAGE_KEY = 'descent-default-alarm-sounds';
 
 // 기본 알림별 소리 설정
-type DefaultAlarmEvent = 'mouthfill' | 'freefall' | 'turn' | 'ascent' | 'complete';
+type DefaultAlarmEvent = 'mouthfill' | 'freefall' | 'segment' | 'turn' | 'ascent' | 'complete';
 type DefaultAlarmSounds = Record<DefaultAlarmEvent, AlarmSoundType>;
 
 const DEFAULT_ALARM_EVENTS: { event: DefaultAlarmEvent; label: string }[] = [
   { event: 'mouthfill', label: '마우스필' },
   { event: 'freefall', label: '프리폴' },
+  { event: 'segment', label: '속도 구간 전환' },
   { event: 'turn', label: '턴' },
   { event: 'ascent', label: '상승 시작' },
   { event: 'complete', label: '수면 복귀' },
@@ -60,6 +62,7 @@ const DEFAULT_ALARM_EVENTS: { event: DefaultAlarmEvent; label: string }[] = [
 const INITIAL_DEFAULT_SOUNDS: DefaultAlarmSounds = {
   mouthfill: 'single',
   freefall: 'single',
+  segment: 'single',
   turn: 'single',
   ascent: 'single',
   complete: 'chime',
@@ -420,6 +423,7 @@ export default function DiveSimulation() {
             if (event === 'ascent') return params.bottomHoldSec > 0;
             if (event === 'mouthfill') return params.mouthfillDepths.length > 0;
             if (event === 'freefall') return hasFreefall(params);
+            if (event === 'segment') return hasSpeedChanges(params);
             return true;
           }).map(({ event, label }) => {
             // 수면 복귀 알림은 토글과 무관하게 항상 울림

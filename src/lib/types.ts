@@ -92,7 +92,7 @@ export interface DiveSimMilestone {
   depth: number;
   timeSec: number;
   label: string;
-  event: 'surface' | 'mouthfill' | 'freefall' | 'turn' | 'ascent' | 'complete';
+  event: 'surface' | 'mouthfill' | 'freefall' | 'segment' | 'turn' | 'ascent' | 'complete';
 }
 
 export interface DiveContraction {

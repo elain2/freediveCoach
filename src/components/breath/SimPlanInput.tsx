@@ -2,34 +2,34 @@ import { useState, useEffect } from 'react';
 import { parseDiveSimPlan } from '../../lib/api';
 import {
   type SimParams,
+  type SimpleParams,
   type DepthAlarm,
+  fromSimple,
   getTimeline,
-  hasFreefall,
+  isSimplePlan,
   mergeSimParams,
   sanitizeAlarms,
+  sanitizeNotes,
+  toSimple,
   formatTime,
 } from '../../lib/diveSim';
 import { loadSetting, saveSetting } from '../../lib/settings';
 import { useSpeechInput } from '../../lib/useSpeechInput';
+import { MouthfillEditor, SegmentEditor } from './PlanEditors';
 
 type InputMode = 'param' | 'prompt';
 
 const MODE_STORAGE_KEY = 'descent-sim-input-mode';
 const PROMPT_STORAGE_KEY = 'descent-sim-prompt';
-const MAX_MOUTHFILLS = 4;
 const MAX_PROMPT_LENGTH = 1000;
 
 const PROMPT_PLACEHOLDER =
-  'CWT 45m. 피닝 하강 1m/s, 22m부터 프리폴 1.2m/s. 마우스필은 15m, 30m에서 두 번 차징. 바텀 3초, 상승 0.9m/s. 하강 10m에서 이퀄 체크, 상승 중 20m에서 킥 리듬 알림.';
+  'CWT 45m. 15m까지 1m/s 피닝, 15~22m는 0.8m/s로 천천히, 22m부터 프리폴 1.2m/s. 마우스필 15m, 30m 두 번 차징. 바텀 3초. 상승은 30m까지 0.9m/s, 이후 1.1m/s. 하강 10m 이퀄 체크, 상승 20m 킥 리듬 알림.';
 
-type NumberField = Exclude<keyof SimParams, 'mouthfillDepths'>;
-
-const FIELDS: { key: NumberField; label: string; step: number }[] = [
-  { key: 'targetDepth', label: '목표 수심 (m)', step: 1 },
+const SIMPLE_FIELDS: { key: keyof SimpleParams; label: string; step: number }[] = [
   { key: 'descentSpeed', label: '피닝 하강 (m/s)', step: 0.1 },
   { key: 'freefallDepth', label: '프리폴 시작 (m, 0=없음)', step: 1 },
   { key: 'freefallSpeed', label: '프리폴 속도 (m/s)', step: 0.1 },
-  { key: 'bottomHoldSec', label: '바텀 홀딩 (초)', step: 1 },
   { key: 'ascentSpeed', label: '상승 속도 (m/s)', step: 0.1 },
 ];
 
@@ -48,6 +48,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [notes, setNotes] = useState<string[]>([]);
 
   // 마이크로 말한 문장은 기존 프롬프트 뒤에 이어 붙인다
   const speech = useSpeechInput({
@@ -68,12 +69,11 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
     saveSetting(PROMPT_STORAGE_KEY, prompt);
   }, [prompt]);
 
-  const updateField = (key: NumberField, value: number) => {
-    onParamsChange({ ...params, [key]: value });
-  };
+  const update = (patch: Partial<SimParams>) => onParamsChange({ ...params, ...patch });
 
-  const updateMouthfills = (depths: number[]) => {
-    onParamsChange({ ...params, mouthfillDepths: depths });
+  // 파라미터 모드: 고정 필드를 바꾸면 피닝 → 프리폴 → 상승 구간으로 다시 만든다
+  const updateSimple = (key: keyof SimpleParams, value: number) => {
+    onParamsChange(fromSimple(params, { ...toSimple(params), [key]: value }));
   };
 
   const applyPrompt = async () => {
@@ -81,13 +81,17 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
     setBusy(true);
     setError('');
     setNotice('');
+    setNotes([]);
     try {
       const raw = await parseDiveSimPlan(prompt);
+      const body = typeof raw === 'object' && raw !== null ? (raw as { alarms?: unknown; notes?: unknown }) : {};
       const nextParams = mergeSimParams(params, raw);
-      const rawAlarms = typeof raw === 'object' && raw !== null ? (raw as { alarms?: unknown }).alarms : undefined;
-      const alarms = sanitizeAlarms(rawAlarms, nextParams.targetDepth);
+      const alarms = sanitizeAlarms(body.alarms, nextParams.targetDepth);
       onPlanParsed(nextParams, alarms);
-      setNotice(`파라미터와 수심 알림 ${alarms.length}개를 설정했어요. 바로 아래에서 파라미터를, 수심 알림 카드에서 알림을 고칠 수 있어요.`);
+      setNotes(sanitizeNotes(body.notes));
+      setNotice(
+        `하강 ${nextParams.descentSegments.length}구간 · 상승 ${nextParams.ascentSegments.length}구간 · 수심 알림 ${alarms.length}개를 설정했어요. 아래에서 바로 고칠 수 있어요.`
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : '다이브 계획을 이해하지 못했어요.');
     } finally {
@@ -95,6 +99,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
     }
   };
 
+  const simple = toSimple(params);
   const { descentSec, ascentSec, totalSec } = getTimeline(params);
 
   return (
@@ -152,6 +157,9 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
             <p className="mt-2 text-[13px] italic text-muted">{speech.interim}</p>
           )}
           {speech.error && <p className="mt-2 text-[12px] text-coral">{speech.error}</p>}
+          <p className="mt-2 text-[11px] text-muted">
+            속도가 바뀌는 지점을 원하는 만큼 자세히 적어도 돼요. 구간마다 따로 계산해요.
+          </p>
           <button
             onClick={applyPrompt}
             disabled={disabled || busy || !prompt.trim()}
@@ -163,6 +171,16 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
             <div className="mt-3 rounded-xl border border-coral/35 bg-coral/10 p-3 text-[13px] text-[#ffd7c9]">{error}</div>
           )}
           {notice && <p className="mt-3 text-[12px] text-aqua">{notice}</p>}
+          {notes.length > 0 && (
+            <div className="mt-2 rounded-xl border border-amber/30 bg-amber/5 px-3.5 py-2.5 text-[12px] text-amber">
+              <span className="font-semibold">AI가 추정한 부분 · 확인해 주세요</span>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {notes.map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="mt-5 mb-3 flex items-baseline justify-between border-t border-[var(--line)] pt-4">
             <span className="text-[13px] font-semibold">파라미터</span>
@@ -171,73 +189,87 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
         </>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {FIELDS.map((f) => (
-          <label
-            key={f.key}
-            className={`mono text-[11px] text-muted ${
-              f.key === 'freefallSpeed' && !hasFreefall(params) ? 'opacity-50' : ''
-            }`}
-          >
-            <span className="mb-1 block">{f.label}</span>
-            <input
-              type="number"
-              min={0}
-              step={f.step}
-              value={params[f.key]}
-              onChange={(e) => updateField(f.key, Number(e.target.value))}
-              disabled={disabled}
-              className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
-            />
-          </label>
-        ))}
+      <div className="grid grid-cols-2 gap-3">
+        <label className="mono text-[11px] text-muted">
+          <span className="mb-1 block">목표 수심 (m)</span>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={params.targetDepth}
+            onChange={(e) => update({ targetDepth: Number(e.target.value) })}
+            disabled={disabled}
+            className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
+          />
+        </label>
+        <label className="mono text-[11px] text-muted">
+          <span className="mb-1 block">바텀 홀딩 (초)</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={params.bottomHoldSec}
+            onChange={(e) => update({ bottomHoldSec: Number(e.target.value) })}
+            disabled={disabled}
+            className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
+          />
+        </label>
       </div>
 
-      {/* 마우스필 차징 (여러 번) */}
-      <div className="mt-4">
-        <span className="mono mb-2 block text-[11px] text-muted">마우스필 차징 (m)</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {params.mouthfillDepths.map((depth, idx) => (
-            <div key={idx} className="flex items-center gap-1 rounded bg-deep pl-2.5 pr-1">
-              <span className="mono text-[11px] text-muted">{idx + 1}차</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={depth}
-                onChange={(e) =>
-                  updateMouthfills(params.mouthfillDepths.map((d, i) => (i === idx ? Number(e.target.value) : d)))
-                }
-                disabled={disabled}
-                aria-label={`마우스필 ${idx + 1}차 수심`}
-                className="w-14 bg-transparent py-2 text-[14px] text-ink disabled:opacity-50"
-              />
-              {!disabled && (
-                <button
-                  onClick={() => updateMouthfills(params.mouthfillDepths.filter((_, i) => i !== idx))}
-                  aria-label={`마우스필 ${idx + 1}차 삭제`}
-                  className="px-1 text-muted hover:text-coral"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ))}
-          {!disabled && params.mouthfillDepths.length < MAX_MOUTHFILLS && (
-            <button
-              onClick={() => {
-                const last = params.mouthfillDepths[params.mouthfillDepths.length - 1];
-                updateMouthfills([...params.mouthfillDepths, last ? last + 10 : 20]);
-              }}
-              className="rounded-lg bg-aqua/10 px-3 py-2 text-[12px] font-semibold text-aqua hover:bg-aqua/20"
-            >
-              + 차징 추가
-            </button>
+      {mode === 'param' ? (
+        <>
+          {!isSimplePlan(params) && (
+            <p className="mt-3 rounded-lg bg-amber/10 px-3 py-2 text-[12px] text-amber">
+              프롬프트 모드에서 만든 세부 속도 구간이 있어요. 아래 속도 값을 바꾸면 피닝·프리폴·상승 기본 구간으로 단순화돼요.
+            </p>
           )}
-          {params.mouthfillDepths.length === 0 && (
-            <span className="text-[12px] text-muted">마우스필 안 함</span>
-          )}
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            {SIMPLE_FIELDS.map((f) => (
+              <label
+                key={f.key}
+                className={`mono text-[11px] text-muted ${
+                  f.key === 'freefallSpeed' && simple.freefallDepth === 0 ? 'opacity-50' : ''
+                }`}
+              >
+                <span className="mb-1 block">{f.label}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={f.step}
+                  value={simple[f.key]}
+                  onChange={(e) => updateSimple(f.key, Number(e.target.value))}
+                  disabled={disabled}
+                  className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
+                />
+              </label>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="mt-4 space-y-4">
+          <SegmentEditor
+            kind="descent"
+            segments={params.descentSegments}
+            targetDepth={params.targetDepth}
+            disabled={disabled}
+            onChange={(descentSegments) => update({ descentSegments })}
+          />
+          <SegmentEditor
+            kind="ascent"
+            segments={params.ascentSegments}
+            targetDepth={params.targetDepth}
+            disabled={disabled}
+            onChange={(ascentSegments) => update({ ascentSegments })}
+          />
         </div>
+      )}
+
+      <div className="mt-4">
+        <MouthfillEditor
+          depths={params.mouthfillDepths}
+          disabled={disabled}
+          onChange={(mouthfillDepths) => update({ mouthfillDepths })}
+        />
       </div>
 
       <p className="mono mt-4 text-[12px] text-muted">
