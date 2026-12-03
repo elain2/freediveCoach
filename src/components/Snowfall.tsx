@@ -48,6 +48,16 @@ export default function Snowfall() {
     let height = 0;
     let flakes: Flake[] = [];
     let pile = new Float32Array(0);
+    // 칸마다 쌓일 수 있는 높이를 달리해 눈더미가 완만한 언덕 모양이 되게 한다
+    let cap = new Float32Array(0);
+    const phases = [Math.random(), Math.random(), Math.random()].map((p) => p * Math.PI * 2);
+    const capAt = (x: number) => {
+      const wave =
+        0.55 * Math.sin(x / 90 + phases[0]) +
+        0.3 * Math.sin(x / 37 + phases[1]) +
+        0.15 * Math.sin(x / 17 + phases[2]);
+      return MAX_PILE * (0.75 + 0.25 * wave);
+    };
 
     const resize = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -62,6 +72,7 @@ export default function Snowfall() {
       // 쌓인 눈은 새 너비에 맞춰 늘리거나 줄인다
       const old = pile;
       pile = new Float32Array(Math.ceil(width / COLUMN_WIDTH) + 1);
+      cap = Float32Array.from(pile, (_, i) => capAt(i * COLUMN_WIDTH));
       for (let i = 0; i < pile.length; i++) {
         pile[i] = old.length > 0 ? old[Math.floor((i / pile.length) * old.length)] : BASE_PILE;
       }
@@ -78,7 +89,7 @@ export default function Snowfall() {
         const i = center + d;
         if (i < 0 || i >= pile.length) continue;
         const add = amount * Math.exp(-(d * d) / 20);
-        pile[i] = Math.min(MAX_PILE, pile[i] + add);
+        pile[i] = Math.min(cap[i], pile[i] + add);
       }
     };
 
@@ -87,7 +98,7 @@ export default function Snowfall() {
       let prev = pile[0];
       for (let i = 1; i < pile.length - 1; i++) {
         const cur = pile[i];
-        pile[i] = cur * 0.8 + (prev + pile[i + 1]) * 0.1;
+        pile[i] = Math.min(cap[i], cur * 0.92 + (prev + pile[i + 1]) * 0.04);
         prev = cur;
       }
     };
