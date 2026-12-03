@@ -56,10 +56,15 @@ export default function TableTimer({
         />
       </div>
 
-      {/* 숨참기 중에만 컨트랙션 기록 */}
-      {phase === 'hold' && isRunning && (
+      {/* 세션 중 항상 보이되, 숨참기 중에만 기록 가능 */}
+      {(phase === 'breathe' || phase === 'hold') && (
         <div className="mb-3">
-          <ContractionButton count={contractionCount} onTap={onContraction} />
+          <ContractionButton
+            count={contractionCount}
+            onTap={onContraction}
+            disabled={phase !== 'hold' || !isRunning}
+            hint={phase === 'hold' ? (isRunning ? '컨트랙션이 올 때마다 탭하세요' : '일시정지 중') : '숨참기 구간에 활성화돼요'}
+          />
         </div>
       )}
 
