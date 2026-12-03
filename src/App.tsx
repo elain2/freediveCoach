@@ -5,7 +5,7 @@ import BreathView from './components/BreathView';
 import HistoryView from './components/HistoryView';
 import AdBanner from './components/AdBanner';
 
-const ADFIT_UNIT_ID = 'DAN-FSn400opi3lj0gM9';
+const ADFIT_UNIT_ID = 'DAN-qcH4DX2hbQaNFRGQ';
 
 type Tab = 'analyze' | 'simulation' | 'breath' | 'history';
 
@@ -105,8 +105,8 @@ export default function App() {
         <footer className="mt-16 border-t border-[var(--line)] pt-6 text-center text-[13px] text-muted">
           문의는 인스타 <a href="https://instagram.com/free.young.510" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">@free.young.510</a>으로
           {ADFIT_UNIT_ID && (
-            <div className="mt-4">
-              <AdBanner unitId={ADFIT_UNIT_ID} width={300} height={250} />
+            <div className="mt-4 h-[50px]">
+              <AdBanner unitId={ADFIT_UNIT_ID} width={320} height={50} />
             </div>
           )}
         </footer>

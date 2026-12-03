@@ -8,6 +8,11 @@ import { hasConsented } from '../lib/consent';
 import ResultCard from './ResultCard';
 import PaywallModal from './PaywallModal';
 import ConsentModal from './ConsentModal';
+import AdBanner from './AdBanner';
+
+// 분석 대기 화면 / 결과 카드 전용 광고 단위 (footer와 별도)
+const ADFIT_LOADING_UNIT_ID = 'DAN-12BjWqFfBg3JoWvh';
+const ADFIT_RESULT_UNIT_ID = 'DAN-vTFYPxB8mcPzwVhq';
 
 export default function AnalyzeView() {
   const [file, setFile] = useState<File | null>(null);
@@ -217,17 +222,30 @@ export default function AnalyzeView() {
       )}
 
       {busy && (
-        <div className="mono mt-7 flex items-center gap-3.5 text-[13px] text-muted">
-          <span className="sonar" />
-          {busyMsg}
-        </div>
+        <>
+          <div className="mono mt-7 flex items-center gap-3.5 text-[13px] text-muted">
+            <span className="sonar" />
+            {busyMsg}
+          </div>
+          {/* 광고 로딩 전후 레이아웃이 흔들리지 않도록 높이 고정 */}
+          <div className="mt-6 h-[250px]">
+            <AdBanner unitId={ADFIT_LOADING_UNIT_ID} width={300} height={250} />
+          </div>
+        </>
       )}
 
       {error && (
         <div className="mt-5 rounded-xl border border-coral/35 bg-coral/10 p-4 text-[14px] text-[#ffd7c9]">{error}</div>
       )}
 
-      {result && <ResultCard result={result} />}
+      {result && (
+        <>
+          <ResultCard result={result} />
+          <div className="mt-6 h-[100px]">
+            <AdBanner unitId={ADFIT_RESULT_UNIT_ID} width={320} height={100} />
+          </div>
+        </>
+      )}
 
       <p className="mt-9 border-t border-[var(--line)] pt-4.5 text-[12px] leading-relaxed text-muted">
         점수는 업로드한 프레임에서 보이는 단서로만 추정한 거예요. 이퀄라이징·컨트랙션처럼 영상으로 판단
