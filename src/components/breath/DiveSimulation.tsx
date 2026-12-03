@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { DiveSimMilestone } from '../../lib/types';
 import {
   playPhaseBeep,
-  playCompleteBeep,
   playCountdownBeep,
   playAlarmSound,
   previewAlarmSound,
@@ -36,8 +35,53 @@ interface SimMilestone extends DiveSimMilestone {
 const ALARM_STORAGE_KEY = 'descent-depth-alarms';
 const COUNTDOWN_STORAGE_KEY = 'descent-countdown-sec';
 const DEFAULT_ALARM_STORAGE_KEY = 'descent-default-alarm-enabled';
+const DEFAULT_SOUNDS_STORAGE_KEY = 'descent-default-alarm-sounds';
 
 const COUNTDOWN_OPTIONS = [0, 3, 5, 10];
+
+// 기본 알림별 소리 설정
+type DefaultAlarmEvent = 'mouthfill' | 'freefall' | 'turn' | 'ascent' | 'complete';
+type DefaultAlarmSounds = Record<DefaultAlarmEvent, AlarmSoundType>;
+
+const DEFAULT_ALARM_EVENTS: { event: DefaultAlarmEvent; label: string }[] = [
+  { event: 'mouthfill', label: '마우스필' },
+  { event: 'freefall', label: '프리폴' },
+  { event: 'turn', label: '턴' },
+  { event: 'ascent', label: '상승 시작' },
+  { event: 'complete', label: '수면 복귀' },
+];
+
+const INITIAL_DEFAULT_SOUNDS: DefaultAlarmSounds = {
+  mouthfill: 'single',
+  freefall: 'single',
+  turn: 'single',
+  ascent: 'single',
+  complete: 'chime',
+};
+
+function isAlarmSound(value: unknown): value is AlarmSoundType {
+  return ALARM_SOUNDS.some((s) => s.type === value);
+}
+
+function loadDefaultSounds(): DefaultAlarmSounds {
+  const sounds = { ...INITIAL_DEFAULT_SOUNDS };
+  try {
+    const stored = localStorage.getItem(DEFAULT_SOUNDS_STORAGE_KEY);
+    if (stored) {
+      const parsed: Record<string, unknown> = JSON.parse(stored);
+      DEFAULT_ALARM_EVENTS.forEach(({ event }) => {
+        if (isAlarmSound(parsed[event])) sounds[event] = parsed[event];
+      });
+    }
+  } catch { /* ignore */ }
+  return sounds;
+}
+
+function saveDefaultSounds(sounds: DefaultAlarmSounds): void {
+  try {
+    localStorage.setItem(DEFAULT_SOUNDS_STORAGE_KEY, JSON.stringify(sounds));
+  } catch { /* ignore */ }
+}
 
 function loadAlarms(): DepthAlarm[] {
   try {
@@ -206,6 +250,7 @@ export default function DiveSimulation() {
 
   // 기본 알림 on/off
   const [defaultAlarmEnabled, setDefaultAlarmEnabled] = useState(loadDefaultAlarmEnabled);
+  const [defaultSounds, setDefaultSounds] = useState<DefaultAlarmSounds>(loadDefaultSounds);
 
   const intervalRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
@@ -225,6 +270,11 @@ export default function DiveSimulation() {
   useEffect(() => {
     saveDefaultAlarmEnabled(defaultAlarmEnabled);
   }, [defaultAlarmEnabled]);
+
+  // 기본 알림 소리 저장
+  useEffect(() => {
+    saveDefaultSounds(defaultSounds);
+  }, [defaultSounds]);
 
   // 카운트다운 설정 저장
   useEffect(() => {
@@ -271,14 +321,15 @@ export default function DiveSimulation() {
         setPassedMilestones((prev) => new Set(prev).add(idx));
         if (m.event === 'complete') {
           // 완료 알림은 항상 재생
-          playCompleteBeep();
+          playAlarmSound(defaultSounds.complete);
           setIsRunning(false);
         } else if (m.alarmSound) {
           // 사용자 정의 알림은 선택한 소리 재생
           playAlarmSound(m.alarmSound);
         } else if (defaultAlarmEnabled) {
-          // 기본 알림은 설정에 따라 재생
-          playPhaseBeep();
+          // 기본 알림은 설정에 따라 선택한 소리 재생
+          if (m.event === 'surface') playPhaseBeep();
+          else playAlarmSound(defaultSounds[m.event]);
         }
       }
     });
@@ -287,7 +338,7 @@ export default function DiveSimulation() {
     if (elapsed >= totalTime) {
       setIsRunning(false);
     }
-  }, [milestones, passedMilestones, totalTime, speed, defaultAlarmEnabled]);
+  }, [milestones, passedMilestones, totalTime, speed, defaultAlarmEnabled, defaultSounds]);
 
   useEffect(() => {
     if (isRunning) {
@@ -431,6 +482,59 @@ export default function DiveSimulation() {
               }`}
             />
           </button>
+        </div>
+
+        {/* 기본 알림 소리 선택 */}
+        <div className="mb-4 space-y-2">
+          {DEFAULT_ALARM_EVENTS.filter(({ event }) => event !== 'ascent' || params.bottomHoldSec > 0).map(({ event, label }) => {
+            // 수면 복귀 알림은 토글과 무관하게 항상 울림
+            const muted = !defaultAlarmEnabled && event !== 'complete';
+            return (
+              <div
+                key={event}
+                className={`flex items-center gap-3 rounded-lg bg-deep px-3 py-2 text-[13px] ${muted ? 'opacity-50' : ''}`}
+              >
+                <span className="flex-1 text-ink">{label}</span>
+                <div className="relative">
+                  <select
+                    value={defaultSounds[event]}
+                    onChange={(e) => {
+                      const sound = e.target.value as AlarmSoundType;
+                      setDefaultSounds((prev) => ({ ...prev, [event]: sound }));
+                      previewAlarmSound(sound);
+                    }}
+                    disabled={muted}
+                    className="appearance-none rounded bg-card py-1 pl-2.5 pr-7 text-[12px] text-ink"
+                  >
+                    {ALARM_SOUNDS.map((s) => (
+                      <option key={s.type} value={s.type}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted"
+                    width="10"
+                    height="10"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                  >
+                    <path d="M5 7.5l5 5 5-5" />
+                  </svg>
+                </div>
+                <button
+                  onClick={() => previewAlarmSound(defaultSounds[event])}
+                  disabled={muted}
+                  aria-label={`${label} 소리 미리듣기`}
+                  className="rounded bg-card px-2 py-1 text-[11px] text-coral hover:bg-coral/10"
+                >
+                  ▶
+                </button>
+              </div>
+            );
+          })}
         </div>
 
         {/* 알림 추가 폼 */}
