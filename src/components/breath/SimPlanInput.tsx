@@ -87,7 +87,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
       const rawAlarms = typeof raw === 'object' && raw !== null ? (raw as { alarms?: unknown }).alarms : undefined;
       const alarms = sanitizeAlarms(rawAlarms, nextParams.targetDepth);
       onPlanParsed(nextParams, alarms);
-      setNotice(`파라미터와 수심 알림 ${alarms.length}개를 설정했어요. 아래에서 알림을 고치거나 파라미터 모드에서 세부 조정할 수 있어요.`);
+      setNotice(`파라미터와 수심 알림 ${alarms.length}개를 설정했어요. 바로 아래에서 파라미터를, 수심 알림 카드에서 알림을 고칠 수 있어요.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : '다이브 계획을 이해하지 못했어요.');
     } finally {
@@ -117,78 +117,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
         </div>
       </div>
 
-      {mode === 'param' ? (
-        <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {FIELDS.map((f) => (
-              <label
-                key={f.key}
-                className={`mono text-[11px] text-muted ${
-                  f.key === 'freefallSpeed' && !hasFreefall(params) ? 'opacity-50' : ''
-                }`}
-              >
-                <span className="mb-1 block">{f.label}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={f.step}
-                  value={params[f.key]}
-                  onChange={(e) => updateField(f.key, Number(e.target.value))}
-                  disabled={disabled}
-                  className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
-                />
-              </label>
-            ))}
-          </div>
-
-          {/* 마우스필 차징 (여러 번) */}
-          <div className="mt-4">
-            <span className="mono mb-2 block text-[11px] text-muted">마우스필 차징 (m)</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {params.mouthfillDepths.map((depth, idx) => (
-                <div key={idx} className="flex items-center gap-1 rounded bg-deep pl-2.5 pr-1">
-                  <span className="mono text-[11px] text-muted">{idx + 1}차</span>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={depth}
-                    onChange={(e) =>
-                      updateMouthfills(params.mouthfillDepths.map((d, i) => (i === idx ? Number(e.target.value) : d)))
-                    }
-                    disabled={disabled}
-                    aria-label={`마우스필 ${idx + 1}차 수심`}
-                    className="w-14 bg-transparent py-2 text-[14px] text-ink disabled:opacity-50"
-                  />
-                  {!disabled && (
-                    <button
-                      onClick={() => updateMouthfills(params.mouthfillDepths.filter((_, i) => i !== idx))}
-                      aria-label={`마우스필 ${idx + 1}차 삭제`}
-                      className="px-1 text-muted hover:text-coral"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
-              {!disabled && params.mouthfillDepths.length < MAX_MOUTHFILLS && (
-                <button
-                  onClick={() => {
-                    const last = params.mouthfillDepths[params.mouthfillDepths.length - 1];
-                    updateMouthfills([...params.mouthfillDepths, last ? last + 10 : 20]);
-                  }}
-                  className="rounded-lg bg-aqua/10 px-3 py-2 text-[12px] font-semibold text-aqua hover:bg-aqua/20"
-                >
-                  + 차징 추가
-                </button>
-              )}
-              {params.mouthfillDepths.length === 0 && (
-                <span className="text-[12px] text-muted">마우스필 안 함</span>
-              )}
-            </div>
-          </div>
-        </>
-      ) : (
+      {mode === 'prompt' && (
         <>
           <div className="relative">
             <textarea
@@ -235,27 +164,81 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
           )}
           {notice && <p className="mt-3 text-[12px] text-aqua">{notice}</p>}
 
-          {/* 현재 파라미터 요약 */}
-          <div className="mono mt-4 grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl bg-deep px-3.5 py-3 text-[12px] text-muted sm:grid-cols-3">
-            <span>목표 <b className="text-ink">{params.targetDepth}m</b></span>
-            <span>피닝 <b className="text-ink">{params.descentSpeed}m/s</b></span>
-            <span>
-              프리폴{' '}
-              <b className="text-ink">
-                {hasFreefall(params) ? `${params.freefallDepth}m · ${params.freefallSpeed}m/s` : '없음'}
-              </b>
-            </span>
-            <span>
-              마우스필{' '}
-              <b className="text-ink">
-                {params.mouthfillDepths.length > 0 ? params.mouthfillDepths.map((d) => `${d}m`).join(', ') : '없음'}
-              </b>
-            </span>
-            <span>바텀 <b className="text-ink">{params.bottomHoldSec}초</b></span>
-            <span>상승 <b className="text-ink">{params.ascentSpeed}m/s</b></span>
+          <div className="mt-5 mb-3 flex items-baseline justify-between border-t border-[var(--line)] pt-4">
+            <span className="text-[13px] font-semibold">파라미터</span>
+            <span className="text-[11px] text-muted">AI가 채운 값을 바로 고칠 수 있어요</span>
           </div>
         </>
       )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {FIELDS.map((f) => (
+          <label
+            key={f.key}
+            className={`mono text-[11px] text-muted ${
+              f.key === 'freefallSpeed' && !hasFreefall(params) ? 'opacity-50' : ''
+            }`}
+          >
+            <span className="mb-1 block">{f.label}</span>
+            <input
+              type="number"
+              min={0}
+              step={f.step}
+              value={params[f.key]}
+              onChange={(e) => updateField(f.key, Number(e.target.value))}
+              disabled={disabled}
+              className="w-full rounded bg-deep px-2.5 py-2 text-[14px] text-ink disabled:opacity-50"
+            />
+          </label>
+        ))}
+      </div>
+
+      {/* 마우스필 차징 (여러 번) */}
+      <div className="mt-4">
+        <span className="mono mb-2 block text-[11px] text-muted">마우스필 차징 (m)</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {params.mouthfillDepths.map((depth, idx) => (
+            <div key={idx} className="flex items-center gap-1 rounded bg-deep pl-2.5 pr-1">
+              <span className="mono text-[11px] text-muted">{idx + 1}차</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={depth}
+                onChange={(e) =>
+                  updateMouthfills(params.mouthfillDepths.map((d, i) => (i === idx ? Number(e.target.value) : d)))
+                }
+                disabled={disabled}
+                aria-label={`마우스필 ${idx + 1}차 수심`}
+                className="w-14 bg-transparent py-2 text-[14px] text-ink disabled:opacity-50"
+              />
+              {!disabled && (
+                <button
+                  onClick={() => updateMouthfills(params.mouthfillDepths.filter((_, i) => i !== idx))}
+                  aria-label={`마우스필 ${idx + 1}차 삭제`}
+                  className="px-1 text-muted hover:text-coral"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+          {!disabled && params.mouthfillDepths.length < MAX_MOUTHFILLS && (
+            <button
+              onClick={() => {
+                const last = params.mouthfillDepths[params.mouthfillDepths.length - 1];
+                updateMouthfills([...params.mouthfillDepths, last ? last + 10 : 20]);
+              }}
+              className="rounded-lg bg-aqua/10 px-3 py-2 text-[12px] font-semibold text-aqua hover:bg-aqua/20"
+            >
+              + 차징 추가
+            </button>
+          )}
+          {params.mouthfillDepths.length === 0 && (
+            <span className="text-[12px] text-muted">마우스필 안 함</span>
+          )}
+        </div>
+      </div>
 
       <p className="mono mt-4 text-[12px] text-muted">
         하강 {formatTime(descentSec)} · 상승 {formatTime(ascentSec)} · 총 <span className="text-ink">{formatTime(totalSec)}</span>
