@@ -1,4 +1,4 @@
-import type { AnalysisResult, AnalysisMode, DisciplineId, DivePlan } from './types';
+import type { AnalysisResult, AnalysisMode, DisciplineId, DiveLog, DivePlan } from './types';
 
 async function parseJsonResponse<T>(res: Response, fallbackError: string): Promise<T> {
   const text = await res.text();
@@ -45,4 +45,33 @@ export async function parsePlan(text: string): Promise<DivePlan> {
     body: JSON.stringify({ text }),
   });
   return parseJsonResponse<DivePlan>(res, '플랜을 이해하지 못했어요. 잠시 후 다시 시도해 주세요.');
+}
+
+/** WAV 조각(base64)을 받아쓴다. 말이 없으면 빈 문자열 */
+export async function transcribeAudio(audio: string): Promise<string> {
+  const fallback = '음성을 받아쓰지 못했어요. 잠시 후 다시 시도해 주세요.';
+  const res = await fetch('/api/transcribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audio }),
+  });
+  const data = await parseJsonResponse<{ text?: unknown } | null>(res, fallback);
+  if (typeof data?.text !== 'string') throw new Error(fallback);
+  return data.text;
+}
+
+export async function writeDiveLog(transcript: string): Promise<DiveLog> {
+  const fallback = '로그를 작성하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  const res = await fetch('/api/dive-log', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript }),
+  });
+  const data = await parseJsonResponse<DiveLog | null>(res, fallback);
+  const valid =
+    typeof data?.title === 'string' &&
+    typeof data.summary === 'string' &&
+    [data.wentWell, data.toImprove, data.nextSteps].every(Array.isArray);
+  if (!valid) throw new Error(fallback);
+  return data;
 }

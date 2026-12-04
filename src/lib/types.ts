@@ -28,6 +28,35 @@ export interface Session {
   result: AnalysisResult;
 }
 
+// 음성으로 작성한 다이빙 로그. 말하지 않은 항목은 null
+export interface DiveLog {
+  title: string;
+  summary: string;
+  discipline: string | null;
+  location: string | null;
+  depthM: number | null;
+  distanceM: number | null;
+  diveTimeSec: number | null;
+  waterTempC: number | null;
+  conditions: string | null;
+  buddy: string | null;
+  equalization: string | null;
+  bodyFeeling: string | null;
+  wentWell: string[];
+  toImprove: string[];
+  nextSteps: string[];
+}
+
+export interface DiveLogEntry {
+  id: string;
+  createdAt: number;
+  fileName: string;
+  fileDate: number; // 파일 수정 시각 (보통 촬영일)
+  audioSec: number;
+  transcript: string;
+  log: DiveLog;
+}
+
 export interface DivePlan {
   discipline: DisciplineId;
   targetDepth: number;

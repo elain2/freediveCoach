@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { DiveLogEntry } from '../lib/types';
+import { deleteDiveLog, listDiveLogs, saveDiveLog } from '../lib/storage';
+import { canAnalyze, getUsage, incrementUsage } from '../lib/usageLimit';
+import { hasConsented } from '../lib/consent';
+import ConsentModal from './ConsentModal';
+import PaywallModal from './PaywallModal';
+import DiveLogCard from './log/DiveLogCard';
+import JobRow from './log/JobRow';
+import LogActions from './log/LogActions';
+import { useLogJobs } from './log/useLogJobs';
+
+const MEDIA_EXTENSION = /\.(mp4|mov|m4v|webm|mkv|mp3|m4a|aac|wav|ogg|opus|flac|caf)$/i;
+// 일부 브라우저는 확장자에 따라 type을 비워 두므로 이름도 함께 본다
+const isMedia = (f: File) => /^(video|audio)\//.test(f.type) || MEDIA_EXTENSION.test(f.name);
+
+export default function DiveLogView() {
+  const [fresh, setFresh] = useState<DiveLogEntry[]>([]); // 이번에 작성한 로그 (파일 순서)
+  const [past, setPast] = useState<DiveLogEntry[]>([]);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState<'consent' | 'paywall' | null>(null);
+
+  useEffect(() => {
+    listDiveLogs()
+      .then(setPast)
+      .catch(() => setError('지난 로그를 불러오지 못했어요.'));
+  }, []);
+
+  const onEntry = useCallback(async (entry: DiveLogEntry) => {
+    setFresh((es) => [...es, entry].sort((a, b) => a.createdAt - b.createdAt));
+    try {
+      await saveDiveLog(entry);
+    } catch {
+      setError('로그를 이 브라우저에 저장하지 못했어요. 복사하거나 내보내서 보관해 주세요.');
+    }
+  }, []);
+  const { jobs, writing, addFiles, remove, writeAll } = useLogJobs(onEntry);
+
+  const ready = jobs.filter((j) => j.status === 'ready');
+  const extracting = jobs.some((j) => j.status === 'extracting');
+  const usage = getUsage();
+
+  const onPick = (picked: File[]) => {
+    if (picked.length === 0) return;
+    const media = picked.filter(isMedia);
+    const skipped = picked.length - media.length;
+    setError(skipped > 0 ? `영상·음성이 아닌 파일 ${skipped}개는 제외했어요.` : '');
+    addFiles(media);
+  };
+
+  const run = () => {
+    if (!hasConsented('audio')) return setModal('consent');
+    if (ready.some((j) => !j.charged) && !canAnalyze()) return setModal('paywall');
+    setError('');
+    void writeAll(incrementUsage);
+  };
+
+  const onDelete = async (id: string) => {
+    try {
+      await deleteDiveLog(id);
+      setFresh((es) => es.filter((e) => e.id !== id));
+      setPast((es) => es.filter((e) => e.id !== id));
+    } catch {
+      setError('로그를 삭제하지 못했어요.');
+    }
+  };
+
+  return (
+    <div>
+      <p className="mb-6 max-w-[46ch] break-keep text-[15px] text-muted">
+        다이빙 영상이나 음성 메모를 올리면 음성을 추출해 다이빙 로그로 정리해 줍니다. 여러 개를 올리면 파일마다
+        다이브 하나로 작성해요.
+      </p>
+
+      <label
+        className="block cursor-pointer rounded-2xl border border-dashed border-[var(--line)] bg-card/30 px-7 py-11 text-center transition-colors focus-within:border-aqua hover:border-aqua"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          onPick([...e.dataTransfer.files]);
+        }}
+      >
+        <div className="mb-3.5 text-3xl">🎙️</div>
+        <div className="mb-1.5 text-base font-semibold">영상 또는 음성 올리기</div>
+        <div className="text-[13px] text-muted">여러 개 선택 가능 · 길이 제한 없음 · 클릭 또는 드래그</div>
+        <input
+          type="file"
+          accept="video/*,audio/*"
+          multiple
+          className="sr-only"
+          onChange={(e) => {
+            onPick([...(e.target.files ?? [])]);
+            e.target.value = ''; // 같은 파일을 다시 고를 수 있게
+          }}
+        />
+      </label>
+
+      {jobs.length > 0 && (
+        <>
+          <ul className="mt-5 flex flex-col gap-2.5">
+            {jobs.map((job) => (
+              <JobRow key={job.id} job={job} onRemove={() => remove(job.id)} />
+            ))}
+          </ul>
+          <button
+            onClick={run}
+            disabled={writing || extracting || ready.length === 0}
+            className="mt-5 w-full rounded-xl bg-aqua py-4 text-[15px] font-bold text-[#04222a] shadow-[0_8px_30px_-10px_rgba(79,224,204,.6)] transition-transform hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {writing ? '로그 작성 중…' : ready.length > 0 ? `다이빙 로그 ${ready.length}개 작성` : '다이빙 로그 작성'}
+          </button>
+          <div className="mt-3 text-center text-[12px] text-muted">
+            {usage.unlocked ? (
+              <span className="text-aqua">오늘 무제한 사용 가능</span>
+            ) : (
+              <span>오늘 {usage.remaining}회 무료 남음 · 한 번에 여러 개를 작성해도 1회</span>
+            )}
+          </div>
+        </>
+      )}
+
+      {error && (
+        <div className="mt-5 rounded-xl border border-coral/35 bg-coral/10 p-4 text-[14px] text-[#ffd7c9]">{error}</div>
+      )}
+
+      {fresh.length > 0 && (
+        <section className="mt-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-bold text-aqua">이번에 작성한 로그</h2>
+            {fresh.length > 1 && <LogActions entries={fresh} fileName="다이빙로그-전체" suffix="전체 " />}
+          </div>
+          <div className="flex flex-col gap-4">
+            {fresh.map((e, i) => (
+              <DiveLogCard key={e.id} entry={e} diveNo={i + 1} onDelete={() => onDelete(e.id)} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {past.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-4 text-lg font-bold">지난 로그</h2>
+          <div className="flex flex-col gap-4">
+            {past.map((e) => (
+              <DiveLogCard key={e.id} entry={e} onDelete={() => onDelete(e.id)} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <p className="mt-9 border-t border-[var(--line)] pt-4 text-[12px] leading-relaxed text-muted">
+        영상은 이 기기 밖으로 나가지 않고, 추출한 음성만 전송돼요. 로그는 음성에서 말한 내용으로만 작성하며 이
+        브라우저에 저장됩니다. 수심·시간 같은 숫자는 잘못 들릴 수 있으니 확인해 주세요.
+      </p>
+
+      {modal === 'paywall' && <PaywallModal onClose={() => setModal(null)} onUnlock={() => setModal(null)} />}
+      {modal === 'consent' && (
+        <ConsentModal
+          scope="audio"
+          onClose={() => setModal(null)}
+          onAgree={() => {
+            setModal(null);
+            run();
+          }}
+        />
+      )}
+    </div>
+  );
+}

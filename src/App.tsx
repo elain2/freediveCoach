@@ -2,6 +2,7 @@ import { useState } from 'react';
 import AnalyzeView from './components/AnalyzeView';
 import DiveSimulation from './components/breath/DiveSimulation';
 import BreathView from './components/BreathView';
+import DiveLogView from './components/DiveLogView';
 import HistoryView from './components/HistoryView';
 import AdBanner from './components/AdBanner';
 import DonateLink from './components/DonateLink';
@@ -9,12 +10,13 @@ import Snowfall, { isSnowSeason } from './components/Snowfall';
 
 const ADFIT_UNIT_ID = 'DAN-qcH4DX2hbQaNFRGQ';
 
-type Tab = 'analyze' | 'simulation' | 'breath' | 'history';
+type Tab = 'analyze' | 'simulation' | 'breath' | 'log' | 'history';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'analyze', label: '폼 분석' },
   { id: 'simulation', label: '다이빙 시뮬레이터' },
   { id: 'breath', label: '호흡 훈련' },
+  { id: 'log', label: '다이빙 로그' },
   { id: 'history', label: '기록' },
 ];
 
@@ -83,17 +85,17 @@ export default function App() {
           </p>
         </header>
 
-        <nav className="mb-8 flex gap-1 border-b border-[var(--line)]">
+        <nav className="mb-8 flex justify-between overflow-x-auto border-b border-[var(--line)] sm:justify-start sm:gap-1">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`relative px-4 py-3 text-[14px] font-semibold transition-colors ${
+              className={`relative flex-none whitespace-nowrap px-1.5 py-3 text-[13px] font-semibold tracking-tight transition-colors sm:px-4 sm:text-[14px] sm:tracking-normal ${
                 tab === t.id ? 'text-aqua' : 'text-muted hover:text-ink'
               }`}
             >
               {t.label}
-              {tab === t.id && <span className="absolute inset-x-3 -bottom-px h-0.5 rounded bg-aqua" />}
+              {tab === t.id && <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded bg-aqua sm:inset-x-3" />}
             </button>
           ))}
         </nav>
@@ -102,6 +104,10 @@ export default function App() {
           {tab === 'analyze' && <AnalyzeView />}
           {tab === 'simulation' && <DiveSimulation />}
           {tab === 'breath' && <BreathView />}
+          {/* 추출·작성 중에 다른 탭을 봐도 이어지도록 언마운트하지 않는다 */}
+          <div hidden={tab !== 'log'}>
+            <DiveLogView />
+          </div>
           {tab === 'history' && <HistoryView />}
         </main>
 

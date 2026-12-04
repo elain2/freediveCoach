@@ -7,7 +7,11 @@ type ContentPart =
   | { text: string }
   | { inline_data: { mime_type: string; data: string } };
 
-export async function callGemini(parts: ContentPart[], maxTokens = 1500): Promise<string> {
+export async function callGemini(
+  parts: ContentPart[],
+  maxTokens = 1500,
+  config: { temperature?: number; responseMimeType?: string } = {}
+): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is not configured on the server.');
 
@@ -19,6 +23,7 @@ export async function callGemini(parts: ContentPart[], maxTokens = 1500): Promis
       generationConfig: {
         maxOutputTokens: maxTokens,
         temperature: 0.7,
+        ...config,
       },
     }),
   });
