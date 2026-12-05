@@ -79,11 +79,28 @@ export function sessionsToMarkdown(entries: DiveLogEntry[]): string {
   const sessions = groupSessions(entries);
   const body = sessions
     .map(({ day, entries: dives }) => {
-      const heading = `## ${new Date(day).toLocaleDateString('ko-KR')} 세션 · 다이브 ${dives.length}회`;
+      const heading = `## ${dayLabel(day)} 세션 · 다이브 ${dives.length}회`;
       return [heading, ...dives.map((e, i) => logToMarkdown(e, i + 1, 3))].join('\n\n');
     })
     .join('\n\n---\n\n');
   return `# 다이빙 로그 — 세션 ${sessions.length}개 · 다이브 ${entries.length}회\n\n${body}\n`;
+}
+
+export const dayLabel = (day: number) => new Date(day).toLocaleDateString('ko-KR');
+
+/** 파일 이름용 날짜 (2026-12-05) */
+export function dayKey(day: number): string {
+  const d = new Date(day);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
+/** 하루 세션의 마크다운. 여러 날짜가 섞여 있으면 모든 세션 형식으로 */
+export function dayToMarkdown(entries: DiveLogEntry[]): string {
+  const sessions = groupSessions(entries);
+  if (sessions.length !== 1) return sessionsToMarkdown(entries);
+  const [{ day, entries: dives }] = sessions;
+  const heading = `# ${dayLabel(day)} 다이빙 로그 · 다이브 ${dives.length}회`;
+  return `${[heading, ...dives.map((e, i) => logToMarkdown(e, i + 1))].join('\n\n')}\n`;
 }
 
 /** 받아쓰기 결과에 알아들은 말이 있는지 ("(불명확)"과 문장부호만 있으면 없음) */

@@ -4,7 +4,7 @@ import { deleteDiveLog, listDiveLogs, saveDiveLog } from '../lib/storage';
 import { canAnalyze, getUsage, incrementUsage } from '../lib/usageLimit';
 import { hasConsented } from '../lib/consent';
 import { writeDiveLog } from '../lib/api';
-import { groupSessions, sessionsToMarkdown } from '../lib/diveLogText';
+import { dayKey, dayLabel, dayToMarkdown, groupSessions, sessionsToMarkdown } from '../lib/diveLogText';
 import { GLOSSARY_KEY, parseGlossary } from '../lib/glossary';
 import { loadSetting, saveSetting } from '../lib/settings';
 import ConsentModal from './ConsentModal';
@@ -50,7 +50,7 @@ export default function DiveLogView() {
   const ready = jobs.filter((j) => j.status === 'ready');
   // 이번에 작성한 로그 + 지난 로그 (같은 로그는 하나만)
   const all = [...new Map([...past, ...fresh].map((e) => [e.id, e])).values()];
-  const sessionCount = groupSessions(all).length;
+  const sessions = groupSessions(all).reverse(); // 날짜 목록은 최근 세션부터
   const extracting = jobs.some((j) => j.status === 'extracting');
   const usage = getUsage();
 
@@ -179,14 +179,32 @@ export default function DiveLogView() {
       )}
 
       {all.length > 1 && (
-        <section className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-aqua/25 bg-aqua/5 p-4">
-          <div>
-            <div className="text-[15px] font-bold">모든 세션</div>
-            <div className="mono text-[12px] text-muted">
-              세션 {sessionCount}개 · 다이브 {all.length}회 · 날짜별로 묶어요
+        <section className="mt-8 rounded-2xl border border-aqua/25 bg-aqua/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[15px] font-bold">모든 세션</div>
+              <div className="mono text-[12px] text-muted">
+                세션 {sessions.length}개 · 다이브 {all.length}회 · 날짜별로 묶어요
+              </div>
             </div>
+            <LogActions entries={all} fileName="다이빙로그-모든세션" suffix="모든 세션 " format={sessionsToMarkdown} />
           </div>
-          <LogActions entries={all} fileName="다이빙로그-모든세션" suffix="모든 세션 " format={sessionsToMarkdown} />
+          <ul className="mt-4 divide-y divide-[var(--line)] border-t border-[var(--line)]" aria-label="날짜별 세션">
+            {sessions.map((s) => (
+              <li key={s.day} className="flex flex-wrap items-center justify-between gap-2 pt-2.5 [&:not(:last-child)]:pb-2.5">
+                <span className="text-[14px]">
+                  {dayLabel(s.day)} <span className="mono text-[12px] text-muted">· 다이브 {s.entries.length}회</span>
+                </span>
+                <LogActions
+                  entries={s.entries}
+                  fileName={`다이빙로그-${dayKey(s.day)}`}
+                  suffix={`${dayLabel(s.day)} `}
+                  format={dayToMarkdown}
+                  compact
+                />
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

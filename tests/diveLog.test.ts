@@ -4,7 +4,15 @@ import { test } from 'node:test';
 import { normalizeDiveLog } from '../api/_lib/diveLog.ts';
 import { quoteWords, readGlossary } from '../api/_lib/glossary.ts';
 import { parseGlossary } from '../src/lib/glossary.ts';
-import { formatDuration, groupSessions, hasSpeech, logsToMarkdown, sessionsToMarkdown } from '../src/lib/diveLogText.ts';
+import {
+  dayKey,
+  dayToMarkdown,
+  formatDuration,
+  groupSessions,
+  hasSpeech,
+  logsToMarkdown,
+  sessionsToMarkdown,
+} from '../src/lib/diveLogText.ts';
 import { NoAudioTrackError, extractAacFromMp4 } from '../src/lib/mp4Audio.ts';
 import { SAMPLE_RATE, normalizeLoudness, planChunks, toInt16, wavHeader } from '../src/lib/pcm.ts';
 
@@ -137,4 +145,11 @@ test('모든 세션: 파일 날짜별로 묶고 세션마다 다이브 번호를
   assert.match(md, /## 2026\. 12\. 5\. 세션 · 다이브 3회\n\n### 다이브 1 — b2[\s\S]*### 다이브 3 — c/);
   assert.match(md, /#### 잘된 점/);
   assert.ok(md.indexOf('12. 3.') < md.indexOf('12. 5.'), '오래된 세션부터');
+
+  const day = dayToMarkdown(sessions[1].entries);
+  assert.match(day, /^# 2026\. 12\. 5\. 다이빙 로그 · 다이브 3회\n\n## 다이브 1 — b2/);
+  assert.match(day, /## 다이브 3 — c\n[\s\S]*### 잘된 점/);
+  assert.doesNotMatch(day, /세션/);
+  assert.match(dayToMarkdown(entries), /^# 다이빙 로그 — 세션 2개/, '여러 날짜면 모든 세션 형식');
+  assert.equal(dayKey(sessions[0].day), '2026-12-03');
 });
