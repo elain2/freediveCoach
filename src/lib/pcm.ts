@@ -1,4 +1,4 @@
-// 음성 인식용 PCM 유틸: WAV 헤더와 전송 조각 나누기 (브라우저 API에 의존하지 않음)
+// 음성 인식용 PCM 유틸: WAV 헤더, 전송 조각 나누기, 음량 맞춤 (브라우저 API에 의존하지 않음)
 
 export const SAMPLE_RATE = 16_000;
 export const WAV_HEADER_BYTES = 44;
@@ -69,4 +69,42 @@ export function wavHeader(sampleCount: number): ArrayBuffer {
   ascii(36, 'data');
   v.setUint32(40, dataBytes, true);
   return buf;
+}
+
+/** 상위 10% 구간(대개 말소리)의 RMS를 이 크기(약 -20dBFS)에 맞춘다 */
+const TARGET_RMS = 0.1;
+/** 잡음만 있는 파일을 과하게 키우지 않도록 최대 26dB까지만 올린다 */
+const MAX_GAIN = 20;
+/** 이보다 큰 소리(물 튀는 소리 등)는 CEILING 아래로 부드럽게 눌러 찌그러지지 않게 한다 */
+const LIMIT = 0.9;
+const CEILING = 0.99;
+const LEVEL_FRAME = SAMPLE_RATE / 20;
+
+/** 작게 녹음된 말소리를 들리는 크기로 키운다. 입력 배열을 제자리에서 바꾼다. */
+export function normalizeLoudness(x: Float32Array): Float32Array {
+  const levels: number[] = [];
+  for (let i = 0; i + LEVEL_FRAME <= x.length; i += LEVEL_FRAME) {
+    let sum = 0;
+    for (let j = i; j < i + LEVEL_FRAME; j++) sum += x[j] * x[j];
+    levels.push(Math.sqrt(sum / LEVEL_FRAME));
+  }
+  if (levels.length === 0) return x;
+  levels.sort((a, b) => a - b);
+  const level = levels[Math.floor(levels.length * 0.9)];
+  if (level <= 0) return x;
+
+  const gain = Math.min(MAX_GAIN, TARGET_RMS / level);
+  for (let i = 0; i < x.length; i++) {
+    const y = x[i] * gain;
+    const a = Math.abs(y);
+    const knee = CEILING - LIMIT;
+    x[i] = a <= LIMIT ? y : Math.sign(y) * (LIMIT + knee * Math.tanh((a - LIMIT) / knee));
+  }
+  return x;
+}
+
+export function toInt16(x: Float32Array): Int16Array<ArrayBuffer> {
+  const out = new Int16Array(x.length);
+  for (let i = 0; i < x.length; i++) out[i] = Math.max(-1, Math.min(1, x[i])) * 0x7fff;
+  return out;
 }

@@ -2,14 +2,16 @@ import type { DiveLogEntry } from '../../lib/types';
 import { logFields, logLists } from '../../lib/diveLogText';
 import { baseName } from '../../lib/download';
 import LogActions from './LogActions';
+import TranscriptEditor from './TranscriptEditor';
 
 interface Props {
   entry: DiveLogEntry;
   diveNo?: number;
   onDelete: () => void;
+  onRewrite: (transcript: string) => Promise<void>;
 }
 
-export default function DiveLogCard({ entry, diveNo, onDelete }: Props) {
+export default function DiveLogCard({ entry, diveNo, onDelete, onRewrite }: Props) {
   const { log } = entry;
   return (
     <article className="rounded-2xl border border-[var(--line)] bg-card/50 p-5">
@@ -47,10 +49,8 @@ export default function DiveLogCard({ entry, diveNo, onDelete }: Props) {
         </div>
       ))}
 
-      <details className="mt-4 text-[13px] text-muted">
-        <summary className="cursor-pointer hover:text-ink">받아쓴 내용 보기</summary>
-        <p className="mt-2 whitespace-pre-wrap leading-relaxed">{entry.transcript}</p>
-      </details>
+      {/* 다시 작성하면 내용이 바뀌므로 key로 편집 상태를 초기화한다 */}
+      <TranscriptEditor key={entry.transcript} transcript={entry.transcript} onRewrite={onRewrite} />
 
       <div className="mt-4">
         <LogActions entries={[entry]} fileName={`${baseName(entry.fileName)}-다이빙로그`} />

@@ -3,12 +3,17 @@ import type { DiveLogEntry } from '../lib/types';
 import { deleteDiveLog, listDiveLogs, saveDiveLog } from '../lib/storage';
 import { canAnalyze, getUsage, incrementUsage } from '../lib/usageLimit';
 import { hasConsented } from '../lib/consent';
+import { writeDiveLog } from '../lib/api';
+import { GLOSSARY_KEY, parseGlossary } from '../lib/glossary';
+import { loadSetting, saveSetting } from '../lib/settings';
 import ConsentModal from './ConsentModal';
 import PaywallModal from './PaywallModal';
 import DiveLogCard from './log/DiveLogCard';
+import GlossaryInput from './log/GlossaryInput';
 import JobRow from './log/JobRow';
 import LogActions from './log/LogActions';
-import { useLogJobs } from './log/useLogJobs';
+import ProgressBar, { percent } from './log/ProgressBar';
+import { batchRatio, useLogJobs } from './log/useLogJobs';
 
 const MEDIA_EXTENSION = /\.(mp4|mov|m4v|webm|mkv|mp3|m4a|aac|wav|ogg|opus|flac|caf)$/i;
 // 일부 브라우저는 확장자에 따라 type을 비워 두므로 이름도 함께 본다
@@ -18,7 +23,10 @@ export default function DiveLogView() {
   const [fresh, setFresh] = useState<DiveLogEntry[]>([]); // 이번에 작성한 로그 (파일 순서)
   const [past, setPast] = useState<DiveLogEntry[]>([]);
   const [error, setError] = useState('');
-  const [modal, setModal] = useState<'consent' | 'paywall' | null>(null);
+  const [paywall, setPaywall] = useState(false);
+  // 동의 후 이어서 할 일 (동의 창을 띄운 동작에 따라 다르다)
+  const [consentThen, setConsentThen] = useState<(() => void) | null>(null);
+  const [glossaryText, setGlossaryText] = useState(() => loadSetting(GLOSSARY_KEY, ''));
 
   useEffect(() => {
     listDiveLogs()
@@ -34,7 +42,9 @@ export default function DiveLogView() {
       setError('로그를 이 브라우저에 저장하지 못했어요. 복사하거나 내보내서 보관해 주세요.');
     }
   }, []);
-  const { jobs, writing, addFiles, remove, writeAll } = useLogJobs(onEntry);
+  const { jobs, batch, addFiles, remove, writeAll } = useLogJobs(onEntry);
+  const writing = batch != null;
+  const overall = batch ? batchRatio(batch, jobs) : 0;
 
   const ready = jobs.filter((j) => j.status === 'ready');
   const extracting = jobs.some((j) => j.status === 'extracting');
@@ -48,11 +58,34 @@ export default function DiveLogView() {
     addFiles(media);
   };
 
+  const onGlossaryChange = (text: string) => {
+    setGlossaryText(text);
+    saveSetting(GLOSSARY_KEY, text);
+  };
+
   const run = () => {
-    if (!hasConsented('audio')) return setModal('consent');
-    if (ready.some((j) => !j.charged) && !canAnalyze()) return setModal('paywall');
+    if (!hasConsented('audio')) return setConsentThen(() => run);
+    if (ready.some((j) => !j.charged) && !canAnalyze()) return setPaywall(true);
     setError('');
-    void writeAll(incrementUsage);
+    void writeAll(parseGlossary(glossaryText), incrementUsage);
+  };
+
+  /** 고친 받아쓰기로 로그만 다시 작성한다 (음성은 다시 보내지 않으므로 무료 횟수를 쓰지 않는다) */
+  const onRewrite = async (entry: DiveLogEntry, transcript: string) => {
+    if (!hasConsented('audio')) {
+      setConsentThen(() => () => {});
+      throw new Error('제3자 제공에 동의한 뒤 다시 눌러 주세요.');
+    }
+    const log = await writeDiveLog(transcript, parseGlossary(glossaryText));
+    const updated: DiveLogEntry = { ...entry, transcript, log };
+    const replace = (es: DiveLogEntry[]) => es.map((e) => (e.id === entry.id ? updated : e));
+    setFresh(replace);
+    setPast(replace);
+    try {
+      await saveDiveLog(updated);
+    } catch {
+      setError('로그를 이 브라우저에 저장하지 못했어요. 복사하거나 내보내서 보관해 주세요.');
+    }
   };
 
   const onDelete = async (id: string) => {
@@ -95,19 +128,37 @@ export default function DiveLogView() {
         />
       </label>
 
+      <GlossaryInput value={glossaryText} onChange={onGlossaryChange} />
+
       {jobs.length > 0 && (
         <>
           <ul className="mt-5 flex flex-col gap-2.5">
             {jobs.map((job) => (
-              <JobRow key={job.id} job={job} onRemove={() => remove(job.id)} />
+              <JobRow
+                key={job.id}
+                job={job}
+                queued={!!batch && batch.ids.indexOf(job.id) > batch.finished}
+                onRemove={() => remove(job.id)}
+              />
             ))}
           </ul>
+          {batch && (
+            <div className="mt-5">
+              <div className="mono mb-1.5 flex justify-between text-[12px] text-muted">
+                <span>
+                  전체 {Math.min(batch.finished + 1, batch.ids.length)}/{batch.ids.length}개 작성 중
+                </span>
+                <span className="text-aqua">{percent(overall)}</span>
+              </div>
+              <ProgressBar ratio={overall} label="전체 로그 작성 진행률" />
+            </div>
+          )}
           <button
             onClick={run}
             disabled={writing || extracting || ready.length === 0}
             className="mt-5 w-full rounded-xl bg-aqua py-4 text-[15px] font-bold text-[#04222a] shadow-[0_8px_30px_-10px_rgba(79,224,204,.6)] transition-transform hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
           >
-            {writing ? '로그 작성 중…' : ready.length > 0 ? `다이빙 로그 ${ready.length}개 작성` : '다이빙 로그 작성'}
+            {writing ? `로그 작성 중… ${percent(overall)}` : ready.length > 0 ? `다이빙 로그 ${ready.length}개 작성` : '다이빙 로그 작성'}
           </button>
           <div className="mt-3 text-center text-[12px] text-muted">
             {usage.unlocked ? (
@@ -131,7 +182,13 @@ export default function DiveLogView() {
           </div>
           <div className="flex flex-col gap-4">
             {fresh.map((e, i) => (
-              <DiveLogCard key={e.id} entry={e} diveNo={i + 1} onDelete={() => onDelete(e.id)} />
+              <DiveLogCard
+                key={e.id}
+                entry={e}
+                diveNo={i + 1}
+                onDelete={() => onDelete(e.id)}
+                onRewrite={(t) => onRewrite(e, t)}
+              />
             ))}
           </div>
         </section>
@@ -142,7 +199,7 @@ export default function DiveLogView() {
           <h2 className="mb-4 text-lg font-bold">지난 로그</h2>
           <div className="flex flex-col gap-4">
             {past.map((e) => (
-              <DiveLogCard key={e.id} entry={e} onDelete={() => onDelete(e.id)} />
+              <DiveLogCard key={e.id} entry={e} onDelete={() => onDelete(e.id)} onRewrite={(t) => onRewrite(e, t)} />
             ))}
           </div>
         </section>
@@ -153,14 +210,14 @@ export default function DiveLogView() {
         브라우저에 저장됩니다. 수심·시간 같은 숫자는 잘못 들릴 수 있으니 확인해 주세요.
       </p>
 
-      {modal === 'paywall' && <PaywallModal onClose={() => setModal(null)} onUnlock={() => setModal(null)} />}
-      {modal === 'consent' && (
+      {paywall && <PaywallModal onClose={() => setPaywall(false)} onUnlock={() => setPaywall(false)} />}
+      {consentThen && (
         <ConsentModal
           scope="audio"
-          onClose={() => setModal(null)}
+          onClose={() => setConsentThen(null)}
           onAgree={() => {
-            setModal(null);
-            run();
+            setConsentThen(null);
+            consentThen();
           }}
         />
       )}

@@ -30,7 +30,10 @@ const MAX_MOOV_BYTES = 256 * 1024 * 1024;
  * @returns ADTS 바이트. MP4가 아니거나 지원하지 않는 구조면 null(호출 측에서 전체 디코딩으로 폴백).
  * @throws NoAudioTrackError 오디오 트랙이 아예 없는 영상
  */
-export async function extractAacFromMp4(file: Blob): Promise<ArrayBuffer | null> {
+export async function extractAacFromMp4(
+  file: Blob,
+  onProgress?: (ratio: number) => void
+): Promise<ArrayBuffer | null> {
   const moov = await readMoov(file);
   if (!moov) return null;
 
@@ -44,7 +47,7 @@ export async function extractAacFromMp4(file: Blob): Promise<ArrayBuffer | null>
     if (!stbl) continue;
     const config = aacConfig(moov, stbl);
     const chunks = config && sampleChunks(moov, stbl);
-    if (config && chunks?.length) return readAdts(file, config, chunks);
+    if (config && chunks?.length) return readAdts(file, config, chunks, onProgress);
   }
   return null;
 }
@@ -71,7 +74,12 @@ async function readMoov(file: Blob): Promise<DataView | null> {
   return null;
 }
 
-async function readAdts(file: Blob, config: AacConfig, chunks: Chunk[]): Promise<ArrayBuffer> {
+async function readAdts(
+  file: Blob,
+  config: AacConfig,
+  chunks: Chunk[],
+  onProgress?: (ratio: number) => void
+): Promise<ArrayBuffer> {
   const total = chunks.reduce((sum, c) => sum + c.sizes.reduce((a, s) => a + s + ADTS_HEADER, 0), 0);
   const out = new Uint8Array(total);
   let pos = 0;
@@ -92,6 +100,7 @@ async function readAdts(file: Blob, config: AacConfig, chunks: Chunk[]): Promise
         pos += size + ADTS_HEADER;
       }
     });
+    onProgress?.(Math.min(1, (i + READ_BATCH) / chunks.length));
   }
   return pos === total ? out.buffer : out.buffer.slice(0, pos);
 }

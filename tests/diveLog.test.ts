@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { openAsBlob, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { normalizeDiveLog } from '../api/_lib/diveLog.ts';
+import { quoteWords, readGlossary } from '../api/_lib/glossary.ts';
+import { parseGlossary } from '../src/lib/glossary.ts';
 import { formatDuration, logsToMarkdown } from '../src/lib/diveLogText.ts';
 import { NoAudioTrackError, extractAacFromMp4 } from '../src/lib/mp4Audio.ts';
-import { SAMPLE_RATE, planChunks, wavHeader } from '../src/lib/pcm.ts';
+import { SAMPLE_RATE, normalizeLoudness, planChunks, toInt16, wavHeader } from '../src/lib/pcm.ts';
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 
@@ -83,4 +85,32 @@ test('마크다운: 언급된 항목만, 여러 개면 다이브 번호', () => 
   assert.match(many, /## 다이브 1 — 첫 다이브/);
   assert.match(many, /## 다이브 2 — 첫 다이브/);
   assert.equal(formatDuration(119.6), '2분');
+});
+
+const rms = (x: Float32Array) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
+const sine = (sec: number, amp: number) =>
+  Float32Array.from({ length: sec * SAMPLE_RATE }, (_, i) => amp * Math.sin((2 * Math.PI * 300 * i) / SAMPLE_RATE));
+
+test('작게 녹음된 말소리는 키우되 26dB를 넘지 않는다', () => {
+  const quiet = normalizeLoudness(sine(2, 0.02));
+  assert.ok(Math.abs(rms(quiet) - 0.1) < 0.005, `rms ${rms(quiet)}`);
+  const tiny = normalizeLoudness(sine(2, 0.0005));
+  assert.ok(Math.abs(rms(tiny) - 0.0005 * Math.SQRT1_2 * 20) < 1e-4, '최대 20배');
+});
+
+test('큰 소리가 섞여도 1을 넘지 않고, 무음은 그대로', () => {
+  const x = sine(2, 0.02);
+  x.fill(0.95, 1000, 1100); // 물 튀는 소리
+  const y = normalizeLoudness(x);
+  assert.ok(y.every((v) => Math.abs(v) <= Math.fround(0.99)));
+  assert.deepEqual(normalizeLoudness(new Float32Array(SAMPLE_RATE)), new Float32Array(SAMPLE_RATE));
+  assert.deepEqual([...toInt16(Float32Array.of(1, -1, 2, 0))], [32767, -32767, 32767, 0]);
+});
+
+test('용어집: 쉼표·줄바꿈으로 나누고 중복 제거, 서버에서 다시 검증', () => {
+  assert.deepEqual(parseGlossary('민수, 문섬\n\n문섬 ,범섬'), ['민수', '문섬', '범섬']);
+  assert.deepEqual(readGlossary(['민수', ' 문섬 ', '민수', 3, '', 'a"b`c\nd']), ['민수', '문섬', 'a b c d']);
+  assert.equal(readGlossary(Array.from({ length: 80 }, (_, i) => `w${i}`)).length, 50);
+  assert.deepEqual(readGlossary('민수'), []);
+  assert.equal(quoteWords(['민수', '문섬']), '"민수", "문섬"');
 });
