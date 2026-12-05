@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DiveLogEntry } from '../../lib/types';
 import { chunkToBase64, extractAudio, type ExtractedAudio } from '../../lib/extractAudio';
 import { transcribeAudio, writeDiveLog } from '../../lib/api';
+import { hasSpeech } from '../../lib/diveLogText';
 
 export interface JobProgress {
   ratio: number; // 0~1
@@ -110,7 +111,9 @@ export function useLogJobs(onEntry: (entry: DiveLogEntry) => Promise<void>) {
       texts.push(await transcribeAudio(await chunkToBase64(audio.wav, chunk), glossary));
     }
     const transcript = texts.filter(Boolean).join('\n');
-    if (!transcript) throw new Error('말소리를 찾지 못했어요. 다이브에 대해 말한 부분이 있는지 확인해 주세요.');
+    if (!hasSpeech(transcript)) {
+      throw new Error('알아들을 수 있는 말소리가 없어요. 다이브에 대해 말한 부분이 있는지, 잡음이 너무 크지 않은지 확인해 주세요.');
+    }
 
     patch(job.id, { progress: { ratio: (steps - 1) / steps, label: '로그 정리 중' } });
     await onEntry({

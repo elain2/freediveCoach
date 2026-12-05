@@ -52,3 +52,8 @@ export function logsToMarkdown(entries: DiveLogEntry[]): string {
   if (entries.length === 1) return `${logToMarkdown(entries[0])}\n`;
   return `# 다이빙 로그\n\n${entries.map((e, i) => logToMarkdown(e, i + 1)).join('\n\n---\n\n')}\n`;
 }
+
+/** 받아쓰기 결과에 알아들은 말이 있는지 ("(불명확)"과 문장부호만 있으면 없음) */
+export function hasSpeech(transcript: string): boolean {
+  return transcript.replace(/\(불명확\)/g, '').replace(/[\s.,!?…·]/g, '') !== '';
+}

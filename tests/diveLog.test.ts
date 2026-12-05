@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { normalizeDiveLog } from '../api/_lib/diveLog.ts';
 import { quoteWords, readGlossary } from '../api/_lib/glossary.ts';
 import { parseGlossary } from '../src/lib/glossary.ts';
-import { formatDuration, logsToMarkdown } from '../src/lib/diveLogText.ts';
+import { formatDuration, hasSpeech, logsToMarkdown } from '../src/lib/diveLogText.ts';
 import { NoAudioTrackError, extractAacFromMp4 } from '../src/lib/mp4Audio.ts';
 import { SAMPLE_RATE, normalizeLoudness, planChunks, toInt16, wavHeader } from '../src/lib/pcm.ts';
 
@@ -113,4 +113,10 @@ test('용어집: 쉼표·줄바꿈으로 나누고 중복 제거, 서버에서 �
   assert.equal(readGlossary(Array.from({ length: 80 }, (_, i) => `w${i}`)).length, 50);
   assert.deepEqual(readGlossary('민수'), []);
   assert.equal(quoteWords(['민수', '문섬']), '"민수", "문섬"');
+});
+
+test('"(불명확)"만 받아쓴 음성은 말소리 없음으로 본다', () => {
+  assert.equal(hasSpeech(''), false);
+  assert.equal(hasSpeech('(불명확)\n(불명확). (불명확)…'), false);
+  assert.equal(hasSpeech('(불명확) 28미터 찍었어요'), true);
 });
