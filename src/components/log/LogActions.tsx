@@ -10,14 +10,15 @@ interface Props {
   entries: DiveLogEntry[];
   fileName: string; // 확장자 제외
   suffix?: string;
+  format?: (entries: DiveLogEntry[]) => string;
 }
 
-export default function LogActions({ entries, fileName, suffix = '' }: Props) {
+export default function LogActions({ entries, fileName, suffix = '', format = logsToMarkdown }: Props) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(logsToMarkdown(entries));
+      await navigator.clipboard.writeText(format(entries));
       setCopyState('copied');
     } catch {
       setCopyState('failed');
@@ -26,7 +27,7 @@ export default function LogActions({ entries, fileName, suffix = '' }: Props) {
   };
 
   const exportFile = () =>
-    downloadBlob(new Blob([logsToMarkdown(entries)], { type: 'text/markdown;charset=utf-8' }), `${fileName}.md`);
+    downloadBlob(new Blob([format(entries)], { type: 'text/markdown;charset=utf-8' }), `${fileName}.md`);
 
   return (
     <div className="flex flex-wrap gap-2">

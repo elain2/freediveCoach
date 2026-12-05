@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { normalizeDiveLog } from '../api/_lib/diveLog.ts';
 import { quoteWords, readGlossary } from '../api/_lib/glossary.ts';
 import { parseGlossary } from '../src/lib/glossary.ts';
-import { formatDuration, hasSpeech, logsToMarkdown } from '../src/lib/diveLogText.ts';
+import { formatDuration, groupSessions, hasSpeech, logsToMarkdown, sessionsToMarkdown } from '../src/lib/diveLogText.ts';
 import { NoAudioTrackError, extractAacFromMp4 } from '../src/lib/mp4Audio.ts';
 import { SAMPLE_RATE, normalizeLoudness, planChunks, toInt16, wavHeader } from '../src/lib/pcm.ts';
 
@@ -119,4 +119,22 @@ test('"(불명확)"만 받아쓴 음성은 말소리 없음으로 본다', () =>
   assert.equal(hasSpeech(''), false);
   assert.equal(hasSpeech('(불명확)\n(불명확). (불명확)…'), false);
   assert.equal(hasSpeech('(불명확) 28미터 찍었어요'), true);
+});
+
+test('모든 세션: 파일 날짜별로 묶고 세션마다 다이브 번호를 1부터', () => {
+  const log = (title: string) => normalizeDiveLog({ title, summary: '요약', wentWell: ['이완'] })!;
+  const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+  const e = (id: string, fileDate: number, createdAt = 0) =>
+    ({ id, createdAt, fileName: `${id}.mp4`, fileDate, audioSec: 1, transcript: '', log: log(id) });
+  const entries = [e('c', at(5, 15)), e('a', at(3, 9)), e('b', at(5, 10), 2), e('b2', at(5, 10), 1)];
+
+  const sessions = groupSessions(entries);
+  assert.deepEqual(sessions.map((s) => s.entries.map((x) => x.id)), [['a'], ['b2', 'b', 'c']]);
+
+  const md = sessionsToMarkdown(entries);
+  assert.match(md, /^# 다이빙 로그 — 세션 2개 · 다이브 4회\n/);
+  assert.match(md, /## 2026\. 12\. 3\. 세션 · 다이브 1회\n\n### 다이브 1 — a/);
+  assert.match(md, /## 2026\. 12\. 5\. 세션 · 다이브 3회\n\n### 다이브 1 — b2[\s\S]*### 다이브 3 — c/);
+  assert.match(md, /#### 잘된 점/);
+  assert.ok(md.indexOf('12. 3.') < md.indexOf('12. 5.'), '오래된 세션부터');
 });
