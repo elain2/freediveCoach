@@ -1,4 +1,5 @@
 import type { TableMode } from '../../lib/types';
+import NumberInput from '../NumberInput';
 
 interface TableConfigProps {
   mode: TableMode;
@@ -48,8 +49,7 @@ export default function TableConfig({ mode, onModeChange, pbSec, onPbChange, onG
         <label className="mb-2 block text-[13px] font-medium text-muted">PB (최대 숨참기 기록)</label>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1">
-            <input
-              type="number"
+            <NumberInput
               min={0}
               max={10}
               value={pbMin}
@@ -59,8 +59,7 @@ export default function TableConfig({ mode, onModeChange, pbSec, onPbChange, onG
             <span className="text-[13px] text-muted">분</span>
           </div>
           <div className="flex items-center gap-1">
-            <input
-              type="number"
+            <NumberInput
               min={0}
               max={59}
               value={pbSecRemainder}

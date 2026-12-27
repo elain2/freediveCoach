@@ -37,6 +37,7 @@ import {
   ALARM_SOUNDS,
   type AlarmSoundType,
 } from '../../lib/audio';
+import NumberInput from '../NumberInput';
 
 const PARAMS_STORAGE_KEY = 'descent-sim-params';
 const ALARM_STORAGE_KEY = 'descent-depth-alarms';
@@ -483,8 +484,7 @@ export default function DiveSimulation() {
             <div className="mb-3 grid grid-cols-2 gap-3">
               <label className="mono text-[11px] text-muted">
                 <span className="mb-1 block">수심 (m)</span>
-                <input
-                  type="number"
+                <NumberInput
                   step={1}
                   min={1}
                   max={params.targetDepth - 1}

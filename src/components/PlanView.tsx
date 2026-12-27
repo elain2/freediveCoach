@@ -3,6 +3,7 @@ import type { DivePlan, DiveProfile } from '../lib/types';
 import { buildProfile } from '../lib/diveProfile';
 import { parsePlan } from '../lib/api';
 import DiveProfileChart from './DiveProfileChart';
+import NumberInput from './NumberInput';
 
 const DEFAULT_PLAN: DivePlan = {
   discipline: 'CWT',
@@ -82,8 +83,7 @@ export default function PlanView() {
             {FIELDS.map((f) => (
               <label key={f.key} className="mono text-[11px] text-muted">
                 <span className="mb-1 block">{f.label}</span>
-                <input
-                  type="number"
+                <NumberInput
                   step={f.step ?? 1}
                   value={(plan[f.key] as number | undefined) ?? ''}
                   onChange={(e) =>

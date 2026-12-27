@@ -10,6 +10,7 @@ import PaywallModal from './PaywallModal';
 import ConsentModal from './ConsentModal';
 import AdBanner from './AdBanner';
 import DonateLink from './DonateLink';
+import NumberInput from './NumberInput';
 
 // 분석 대기 화면 / 결과 카드 전용 광고 단위 (footer와 별도)
 const ADFIT_LOADING_UNIT_ID = 'DAN-12BjWqFfBg3JoWvh';
@@ -176,16 +177,16 @@ export default function AnalyzeView() {
               <div className="flex items-center gap-3">
                 <label className="flex items-center gap-2">
                   IN
-                  <input
-                    type="number" min={0} max={duration} step={0.5} value={seg.start}
+                  <NumberInput
+                    min={0} max={duration} step={0.5} value={seg.start}
                     onChange={(e) => setSeg((s) => ({ ...s, start: Math.min(Number(e.target.value), s.end - 0.5) }))}
                     className="w-20 rounded bg-deep px-2 py-1 text-ink"
                   />
                 </label>
                 <label className="flex items-center gap-2">
                   OUT
-                  <input
-                    type="number" min={0} max={duration} step={0.5} value={seg.end}
+                  <NumberInput
+                    min={0} max={duration} step={0.5} value={seg.end}
                     onChange={(e) => setSeg((s) => ({ ...s, end: Math.max(Number(e.target.value), s.start + 0.5) }))}
                     className="w-20 rounded bg-deep px-2 py-1 text-ink"
                   />

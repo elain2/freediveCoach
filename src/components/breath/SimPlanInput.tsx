@@ -16,6 +16,7 @@ import {
 import { loadSetting, saveSetting } from '../../lib/settings';
 import { useSpeechInput } from '../../lib/useSpeechInput';
 import { MouthfillEditor, SegmentEditor } from './PlanEditors';
+import NumberInput from '../NumberInput';
 
 type InputMode = 'param' | 'prompt';
 
@@ -192,8 +193,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
       <div className="grid grid-cols-2 gap-3">
         <label className="mono text-[11px] text-muted">
           <span className="mb-1 block">목표 수심 (m)</span>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             step={1}
             value={params.targetDepth}
@@ -204,8 +204,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
         </label>
         <label className="mono text-[11px] text-muted">
           <span className="mb-1 block">바텀 홀딩 (초)</span>
-          <input
-            type="number"
+          <NumberInput
             min={0}
             step={1}
             value={params.bottomHoldSec}
@@ -232,8 +231,7 @@ export default function SimPlanInput({ params, disabled, onParamsChange, onPlanP
                 }`}
               >
                 <span className="mb-1 block">{f.label}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   step={f.step}
                   value={simple[f.key]}

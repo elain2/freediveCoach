@@ -1,4 +1,5 @@
 import { MAX_SEGMENTS, type SpeedSegment } from '../../lib/diveSim';
+import NumberInput from '../NumberInput';
 
 const inputClass = 'rounded bg-deep px-2 py-1.5 text-[13px] text-ink disabled:opacity-50';
 
@@ -17,8 +18,7 @@ export function MouthfillEditor({ depths, disabled, onChange }: MouthfillEditorP
         {depths.map((depth, idx) => (
           <div key={idx} className="flex items-center gap-1 rounded bg-deep pl-2.5 pr-1">
             <span className="mono text-[11px] text-muted">{idx + 1}차</span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               step={1}
               value={depth}
@@ -93,8 +93,7 @@ export function SegmentEditor({ kind, segments, targetDepth, disabled, onChange 
               <span className="mono w-[86px] text-[12px] text-muted">{isDescent ? '수면부터' : '바닥부터'}</span>
             ) : (
               <label className="mono flex w-[86px] items-center gap-1 text-[12px] text-muted">
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={targetDepth - 1}
                   step={1}
@@ -109,8 +108,7 @@ export function SegmentEditor({ kind, segments, targetDepth, disabled, onChange 
               </label>
             )}
             <label className="mono flex items-center gap-1 text-[12px] text-muted">
-              <input
-                type="number"
+              <NumberInput
                 min={0.1}
                 step={0.1}
                 value={seg.speed}
