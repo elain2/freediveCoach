@@ -108,6 +108,16 @@ export interface BreathTable {
 
 export type TimerPhase = 'idle' | 'breathe' | 'hold' | 'complete';
 
+export interface BreathLogEntry {
+  id: string;
+  createdAt: number; // 훈련 시작 시각
+  mode: TableMode;
+  pbSec: number;
+  rounds: TableRound[]; // 계획된 전체 라운드
+  completedRounds: number; // 숨참기까지 마친 라운드 수
+  contractions: number[][]; // 라운드별 컨트랙션 시점 (숨참기 시작 후 경과 초)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 다이브 시뮬레이션
 // ─────────────────────────────────────────────────────────────────────────────

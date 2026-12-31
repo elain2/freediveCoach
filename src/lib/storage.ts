@@ -1,13 +1,15 @@
 import Dexie, { type Table } from 'dexie';
-import type { DiveLogEntry, Session } from './types';
+import type { BreathLogEntry, DiveLogEntry, Session } from './types';
 
 class DescentDB extends Dexie {
   sessions!: Table<Session, string>;
   diveLogs!: Table<DiveLogEntry, string>;
+  breathLogs!: Table<BreathLogEntry, string>;
   constructor() {
     super('descent');
     this.version(1).stores({ sessions: 'id, createdAt, discipline' });
     this.version(2).stores({ diveLogs: 'id, createdAt' });
+    this.version(3).stores({ breathLogs: 'id, createdAt' });
   }
 }
 
@@ -35,4 +37,16 @@ export async function listDiveLogs(): Promise<DiveLogEntry[]> {
 
 export async function deleteDiveLog(id: string): Promise<void> {
   await db.diveLogs.delete(id);
+}
+
+export async function saveBreathLog(entry: BreathLogEntry): Promise<void> {
+  await db.breathLogs.put(entry);
+}
+
+export async function listBreathLogs(): Promise<BreathLogEntry[]> {
+  return db.breathLogs.orderBy('createdAt').reverse().toArray();
+}
+
+export async function deleteBreathLog(id: string): Promise<void> {
+  await db.breathLogs.delete(id);
 }
